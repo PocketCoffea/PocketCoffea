@@ -24,6 +24,9 @@ XROOTD_FAILURE_STRINGS = (
     "FileNotFoundError: file not found",
     # uproot decompression error from a bad replica (e.g. _lzma.LZMAError)
     "Corrupt input data",
+    # uproot.deserialization.DeserializationError from a bad replica: correct file size but wrong
+    # content (e.g. regions of zeros), so that a TBasket header cannot be read
+    "DeserializationError",
 )
 ROOT_URL_RE = re.compile(r"root://[^\s'\"<>]+?/store/[^\s'\",)]+")
 # coffea wraps processing errors in "Failed processing file: WorkItem(filename='root://...')"
