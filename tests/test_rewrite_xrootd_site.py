@@ -134,6 +134,51 @@ def test_corrupt_input_data_uses_coffea_workitem_url(tmp_path, monkeypatch):
     assert _load_filesets(config_path)["sampleA"]["files"] == [SITEC_PREFIX + "/store/data/a.root"]
 
 
+def test_deserialization_error_from_bad_replica_is_detected(tmp_path, monkeypatch):
+    # Real log shape: a replica with the correct size and regions of zeros. uproot cannot read a
+    # TBasket header; the "in file" line is 12 lines below the error, coffea names the file after it.
+    _patch_rewrite_deps(monkeypatch)
+    filesets = _fileset([("sampleA", [
+        SITEA_PREFIX + "/store/data/a.root",
+        SITEB_PREFIX + "/store/data/b.root",
+        SITEA_PREFIX + "/store/data/c.root",
+    ])])
+    config_path = _dump_config(tmp_path, filesets)
+    log_path = tmp_path / "job_0.out"
+    log_path.write_text(
+        '  File "/usr/local/lib/python3.11/site-packages/uproot/source/chunk.py", line 425, in get\n'
+        "    raise uproot.deserialization.DeserializationError(\n"
+        "uproot.deserialization.DeserializationError: while reading\n"
+        "\n"
+        "    TBasket version None as uproot.models.TBasket.Model_TBasket (? bytes)\n"
+        "        fNbytes: 0\n"
+        "        fObjlen: 0\n"
+        "        fDatime: 0\n"
+        "        fKeylen: 0\n"
+        "        fCycle: 0\n"
+        "Members for TBasket: fNbytes?, fObjlen?, fDatime?, fKeylen?, fCycle?\n"
+        "\n"
+        "attempting to get bytes 219309118:219309136\n"
+        "outside expected range 219309137:219312378 for this Chunk\n"
+        f"in file {SITEA_PREFIX}/store/data/a.root\n"
+        "\n"
+        "The above exception was the direct cause of the following exception:\n"
+        + "traceback line\n" * 20
+        + f"Exception: Failed processing file: WorkItem(dataset='sampleA', "
+          f"filename='{SITEA_PREFIX}/store/data/a.root', treename='Events')\n"
+    )
+
+    rc = helper.rewrite_config_from_log(config_path, log_path)
+
+    assert rc == helper.EXIT_REWRITTEN
+    # all the files of the job at the site of the bad replica move to another site
+    assert _load_filesets(config_path)["sampleA"]["files"] == [
+        SITEC_PREFIX + "/store/data/a.root",
+        SITEB_PREFIX + "/store/data/b.root",
+        SITEC_PREFIX + "/store/data/c.root",
+    ]
+
+
 def test_failed_sites_file_blocklists_previous_sites_and_reaches_redirector(tmp_path, monkeypatch):
     from pocket_coffea.utils.site_rewrite import GLOBAL_XROOTD_REDIRECTOR
 

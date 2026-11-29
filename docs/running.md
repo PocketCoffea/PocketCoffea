@@ -697,7 +697,10 @@ pocket-coffea check-jobs -j output/job --split-jobs 639,562 --resubmit
 
 For every job whose flag file is `.failed`, `check-jobs` inspects its latest `.out` log.
 The wrapper already retries XRootD failures against alternate sites before exposing a
-failure. A timeout creates a `.timeout` marker; the monitor converts it to `.failed`,
+failure. An XRootD failure is an XRootD error (for example a timeout), a file that is not
+found, or a replica with wrong content: a decompression error (`Corrupt input data`) or an
+uproot `DeserializationError` (a file with the correct size but, for example, regions of zeros).
+A timeout creates a `.timeout` marker; the monitor converts it to `.failed`,
 bumps the job's `+JobFlavour`, and scales its CPU/memory request once. For ordinary
 non-XRootD failures, the first resubmission keeps the current queue and
 resources; a later failure after a successful resubmission advances the queue and
