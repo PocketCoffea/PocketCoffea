@@ -9,6 +9,7 @@ from pocket_coffea.lib.scale_factors import (
     sf_photon,
     sf_ele_trigger,
     sf_mu,
+    sf_mu_leading_trigger,
     sf_mu_promptmva,
     sf_btag,
     sf_btag_calib,
@@ -105,10 +106,10 @@ SF_mu_iso = WeightLambda.wrap_func(
     has_variations=True
     )
 
-SF_mu_trigger = WeightLambda.wrap_func(
-    name="sf_mu_trigger",
+SF_mu_leading_trigger = WeightLambda.wrap_func(
+    name="sf_mu_leading_trigger",
     function=lambda params, metadata, events, size, shape_variations:
-        sf_mu(params, events, metadata["year"], 'trigger'),
+        sf_mu_leading_trigger(params, events, metadata["year"]),
     has_variations=True
     )
 
@@ -351,7 +352,7 @@ common_weights = [
     SF_mu_id,
     SF_mu_iso,
     SF_mu_promptMVA,
-    SF_mu_trigger,
+    SF_mu_leading_trigger,
     SF_btag,
     SF_btag_calib,
     SF_ctag,
