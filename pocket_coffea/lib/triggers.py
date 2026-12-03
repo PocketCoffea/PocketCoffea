@@ -98,3 +98,99 @@ def get_trigger_mask_byprimarydataset(events, trigger_dict, year, isMC, primaryD
 
     # trigger_prefix is "HLT_" or "L1_"; stripping the single trailing "_" is unambiguous.
     return apply_trigger_mask(events, triggers_to_apply, year, invert=invert, trigger_type=trigger_prefix.rstrip("_"))
+
+
+##############################
+## Trigger object matching
+
+# Values of `TrigObj.id` identifying the type of a NanoAOD trigger object. They are
+# set in CMSSW's PhysicsTools/NanoAOD/python/triggerObjects_cff.py and are the same
+# in NanoAOD v9, v12 and v15 (only BoostedTau was added, from v12 on). This is NOT
+# true for `TrigObj.filterBits`, whose meaning changes with the NanoAOD version.
+TRIGGER_OBJECT_IDS = {
+    "Jet": 1,
+    "MET": 2,
+    "HT": 3,
+    "MHT": 4,
+    "FatJet": 6,
+    "Electron": 11,
+    "Muon": 13,
+    "Tau": 15,
+    "Photon": 22,
+    "BoostedTau": 1515,
+}
+
+
+def get_trigger_object_ids(trigger_object_id):
+    '''Convert a trigger object type to the list of the corresponding `TrigObj.id` values.
+
+    :param trigger_object_id: a name of `TRIGGER_OBJECT_IDS` (e.g. `"Jet"`), a
+        `TrigObj.id` value (e.g. `1`), or a list of them. None means any type.
+    :returns: list of int, or None
+    '''
+    if trigger_object_id is None:
+        return None
+    if not isinstance(trigger_object_id, (list, tuple)):
+        trigger_object_id = [trigger_object_id]
+    ids = []
+    for i in trigger_object_id:
+        if isinstance(i, str):
+            if i not in TRIGGER_OBJECT_IDS:
+                raise ValueError(
+                    f"Unknown trigger object type `{i}`, available: {list(TRIGGER_OBJECT_IDS)}"
+                )
+            i = TRIGGER_OBJECT_IDS[i]
+        ids.append(int(i))
+    return ids
+
+
+def trigger_object_matching_mask(objects, trigger_objects, dr_max=0.5, trigger_object_id=None):
+    '''Per-object trigger matching: True for the objects with at least one trigger
+    object within `dr_max`.
+
+    The matching is not unique: two objects can be matched to the same trigger
+    object. Unlike `pocket_coffea.lib.deltaR_matching.object_matching`, which builds
+    unique one-to-one pairs, this only flags each object as matched or not.
+
+    :param objects: offline objects (e.g. `events.JetGood`)
+    :param trigger_objects: trigger objects (e.g. `events.TrigObj`)
+    :param dr_max: maximum deltaR between an object and a trigger object
+    :param trigger_object_id: type of the trigger objects to consider, see
+        `get_trigger_object_ids` (None: all the trigger objects)
+    :returns: boolean array with the same structure as `objects`
+    '''
+    ids = get_trigger_object_ids(trigger_object_id)
+    if ids is not None:
+        id_mask = ak.zeros_like(trigger_objects.id, dtype=bool)
+        for i in ids:
+            id_mask = id_mask | (trigger_objects.id == i)
+        trigger_objects = trigger_objects[id_mask]
+    return ak.any(objects.metric_table(trigger_objects) < dr_max, axis=-1)
+
+
+def get_trigger_object_matching_mask(
+    events,
+    collection,
+    dr_max=0.5,
+    trigger_object_id=None,
+    min_matched="all",
+    trigger_collection="TrigObj",
+):
+    '''Event mask of the trigger object matching of the objects of `collection`.
+
+    :param events: events
+    :param collection: name of the offline collection to match (e.g. `JetGood`)
+    :param dr_max: maximum deltaR between an object and a trigger object
+    :param trigger_object_id: type of the trigger objects to consider, see
+        `get_trigger_object_ids` (None: all the trigger objects)
+    :param min_matched: `"all"` requires every object of `collection` to be matched
+        (events with no objects pass); an integer N requires at least N matched objects.
+    :param trigger_collection: name of the collection of trigger objects
+    :returns: boolean array with one entry per event
+    '''
+    matched = trigger_object_matching_mask(
+        events[collection], events[trigger_collection], dr_max, trigger_object_id
+    )
+    if min_matched == "all":
+        return ak.all(matched, axis=1)
+    return ak.sum(matched, axis=1) >= min_matched
