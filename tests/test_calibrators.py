@@ -6,7 +6,7 @@ from pocket_coffea.lib.calibrators.common.common import (
     METCalibrator, 
     ElectronsScaleCalibrator, 
     MuonsCalibrator,
-    JetsSoftdropMassCalibrator)
+    JetsSoftdropMassCalibrator, HEM2018Calibrator)
 from pocket_coffea.lib.calibrators.calibrator import Calibrator
 from pocket_coffea.lib.calibrators.calibrators_manager import CalibratorsManager
 
@@ -384,29 +384,34 @@ def test_jets_calibrator(events, params):
 
     out1 = jets_calibrator.calibrate(events, {}, variation="nominal")
     assert "Jet" in out1
-    
+    # The nominal jets are also sorted by pt
+    assert ak.all(out1["Jet"].pt[:, :-1] >= out1["Jet"].pt[:, 1:])
+    assert ak.all(out1["FatJet"].pt[:, :-1] >= out1["FatJet"].pt[:, 1:])
+
     for variation in jets_calibrator.variations:
         out2 = jets_calibrator.calibrate(events, {}, variation=variation)
 
         if "AK4" in variation:
             assert "Jet" in out2
             assert ak.all(out2["Jet"].pt != orig_events.Jet.pt)
-            assert ak.all(out2["Jet"].pt != out1["Jet"].pt)
+            # A few jets legitimately keep the nominal pt in the JER variations: the
+            # stochastic term vanishes when SF <= 1, and a non-positive smear factor is
+            # clamped to 1 for the nominal and the variation (same random number).
+            assert ak.mean(ak.flatten(out2["Jet"].pt != out1["Jet"].pt)) > 0.99
 
             # Check that the jets are always sorted by pt
-            sorted_indices1 = ak.argsort(out2["Jet"].pt, axis=1, ascending=False)
-            sorted_jets1 = out2["Jet"][sorted_indices1]
-            assert ak.all(sorted_jets1.pt[:, :-1] >= sorted_jets1.pt[:, 1:])
+            assert ak.all(out2["Jet"].pt[:, :-1] >= out2["Jet"].pt[:, 1:])
 
         if "AK8" in variation:
             assert "FatJet" in out2
             assert ak.all(out2["FatJet"].pt != orig_events.FatJet.pt)
-            assert ak.all(out2["FatJet"].pt != out1["FatJet"].pt)
+            # A few jets legitimately keep the nominal pt in the JER variations: the
+            # stochastic term vanishes when SF <= 1, and a non-positive smear factor is
+            # clamped to 1 for the nominal and the variation (same random number).
+            assert ak.mean(ak.flatten(out2["FatJet"].pt != out1["FatJet"].pt)) > 0.99
 
             # Check that the fatjets are always sorted by pt
-            sorted_indices2 = ak.argsort(out2["FatJet"].pt, axis=1, ascending=False)
-            sorted_jets2 = out2["FatJet"][sorted_indices2]
-            assert ak.all(sorted_jets2.pt[:, :-1] >= sorted_jets2.pt[:, 1:])
+            assert ak.all(out2["FatJet"].pt[:, :-1] >= out2["FatJet"].pt[:, 1:])
 
 
 def test_jets_sort_and_jetidx_remap(events, params):
@@ -810,6 +815,95 @@ def test_muons_rochester_calibrator(events, params):
     assert ak.all(out_down["Muon.pt"] > 0)
     assert not ak.all(out_down["Muon.pt"] == out_nom["Muon.pt"])
 
+    # ---- up/down = nominal +- official total error, symmetric ----
+    pt0 = ak.to_numpy(ak.flatten(out_nom["Muon.pt_original"]))
+    nom = ak.to_numpy(ak.flatten(out_nom["Muon.pt"]))
+    up = ak.to_numpy(ak.flatten(out_up["Muon.pt"]))
+    down = ak.to_numpy(ak.flatten(out_down["Muon.pt"]))
+    assert np.all(up > nom) and np.all(down < nom)
+    np.testing.assert_allclose(up - nom, nom - down, rtol=1e-9)
+    rel = (up - nom) / nom
+    assert 1e-5 < np.median(rel) < 1e-2  # per-mille level, as expected for Rochester
+
+    # Vectorised error must match the scalar C++ RoccoR::k*error functions
+    import ctypes
+    rc, lib = cal.rc, cal.rc._lib
+    mu = ak.flatten(events.Muon)
+    Q = ak.to_numpy(mu.charge).astype(np.int32)
+    eta, phi = ak.to_numpy(mu.eta), ak.to_numpy(mu.phi)
+    nl = ak.to_numpy(mu.nTrackerLayers).astype(np.int32)
+    gen = ak.to_numpy(ak.flatten(events.Muon.genPartIdx >= 0))
+    gpt = ak.to_numpy(ak.flatten(ak.where(events.Muon.genPartIdx >= 0, events.Muon.matched_gen.pt, 0.0)))
+    u = np.random.default_rng(1).uniform(size=len(pt0))
+    d, i = ctypes.c_double, ctypes.c_int
+    for name, argt, vec_fn, args in [
+        ("kScaleDTerror", [i, d, d, d], rc.kScaleDT, (Q, pt0, eta, phi)),
+        ("kSpreadMCerror", [i, d, d, d, d], rc.kSpreadMC, (Q[gen], pt0[gen], eta[gen], phi[gen], gpt[gen])),
+        ("kSmearMCerror", [i, d, d, d, i, d], rc.kSmearMC, (Q, pt0, eta, phi, nl, u)),
+    ]:
+        f = getattr(lib, "RoccoR_" + name)
+        f.restype, f.argtypes = d, [ctypes.c_void_p] + argt
+        scalar = np.array([f(rc._rc, *(a[k].item() for a in args)) for k in range(len(args[1]))])
+        np.testing.assert_allclose(rc.error(vec_fn, *args), scalar, rtol=1e-12, atol=0)
+    # and the calibrator uses it on the gen-matched muons
+    np.testing.assert_allclose(
+        (up - nom)[gen] / pt0[gen], rc.error(rc.kSpreadMC, Q[gen], pt0[gen], eta[gen], phi[gen], gpt[gen]),
+        rtol=1e-9)
+
+    # ---- do_variations=False: no error computation, variations fall back to nominal ----
+    cal_novar = MuonsRochesterCalibrator(params=params, metadata={"isMC": True, "year": "2018"},
+                                         do_variations=False)
+    cal_novar.initialize(events)
+    assert ak.all(cal_novar.calibrate(events, {}, variation="muon_roccorUp")["Muon.pt"] == out_nom["Muon.pt"])
+
+    # ---- variations: sources -> one up/down per RoccoR error set ----
+    import copy
+    params_src = copy.deepcopy(params)
+    params_src.lepton_scale_factors.muon_sf.rochester.variations = "sources"
+    cal_src = MuonsRochesterCalibrator(params=params_src, metadata={"isMC": True, "year": "2018"})
+    names = ["muon_roccor_stat", "muon_roccor_Zpt", "muon_roccor_Ewk", "muon_roccor_deltaM", "muon_roccor_Ewk2"]
+    assert cal_src._variations == [n + ud for n in names for ud in ("Up", "Down")]
+    cal_src.initialize(events)
+    assert ak.all(cal_src.calibrate(events, {}, variation="nominal")["Muon.pt"] == out_nom["Muon.pt"])
+    sum2 = np.zeros_like(nom)
+    for n in names:
+        src_up = ak.to_numpy(ak.flatten(cal_src.calibrate(events, {}, variation=n + "Up")["Muon.pt"]))
+        src_down = ak.to_numpy(ak.flatten(cal_src.calibrate(events, {}, variation=n + "Down")["Muon.pt"]))
+        np.testing.assert_allclose(src_up - nom, nom - src_down, rtol=1e-9, atol=1e-12)
+        assert np.any(src_up != nom)
+        sum2 += (src_up - nom) ** 2
+    assert np.all(ak.to_numpy(ak.flatten(cal_src.calibrate(events, {}, variation="muon_roccor_statUp")["Muon.pt"])) >= nom)
+    # the sources in quadrature give the total
+    np.testing.assert_allclose(np.sqrt(sum2), up - nom, rtol=1e-6, atol=1e-9)
+    # total-mode variation names are not produced in sources mode -> nominal
+    assert ak.all(cal_src.calibrate(events, {}, variation="muon_roccorUp")["Muon.pt"] == out_nom["Muon.pt"])
+
+    # ---- factor not positive -> uncorrected pt (nominal and every variation) ----
+    cal_neg = MuonsRochesterCalibrator(params=params_src, metadata={"isMC": True, "year": "2018"})
+    cal_neg.rc.kSpreadMC = lambda *args, s=0, m=0: np.full(len(args[1]), -1.0 if s == 0 else 0.5)
+    cal_neg.initialize(events)
+    is_gen = ak.flatten(events.Muon.genPartIdx >= 0)
+    for v in ["nominal"] + cal_neg._variations:
+        pt_v = ak.flatten(cal_neg.calibrate(events, {}, variation=v)["Muon.pt"])
+        assert ak.all(pt_v[is_gen] == ak.flatten(events.Muon.pt)[is_gen]), v
+        assert ak.all(pt_v > 0), v
+    # positive nominal (0.5): |delta| >= nominal -> no variation, |delta| < nominal -> SF +- delta
+    pt_raw_gen = ak.to_numpy(ak.flatten(events.Muon.pt)[is_gen])
+    get = lambda v: ak.to_numpy(ak.flatten(cal_neg.calibrate(events, {}, variation=v)["Muon.pt"])[is_gen])
+    for set_sf, up_sf, down_sf in [(2.0, 0.5, 0.5),   # delta 1.5 >= 0.5 -> nominal
+                                   (0.0, 0.5, 0.5),   # delta 0.5 >= 0.5 -> nominal
+                                   (0.6, 0.6, 0.4)]:  # delta 0.1 <  0.5 -> applied
+        cal_neg.rc.kSpreadMC = lambda *args, s=0, m=0: np.full(len(args[1]), 0.5 if s == 0 else set_sf)
+        cal_neg.initialize(events)
+        np.testing.assert_allclose(get("nominal"), pt_raw_gen * 0.5)
+        np.testing.assert_allclose(get("muon_roccor_statUp"), pt_raw_gen * up_sf)
+        np.testing.assert_allclose(get("muon_roccor_statDown"), pt_raw_gen * down_sf)
+
+    params_bad = copy.deepcopy(params)
+    params_bad.lepton_scale_factors.muon_sf.rochester.variations = "wrong"
+    with pytest.raises(ValueError):
+        MuonsRochesterCalibrator(params=params_bad, metadata={"isMC": True, "year": "2018"})
+
     # ---- DATA ----
     cal_data = MuonsRochesterCalibrator(
         params=params,
@@ -897,3 +991,83 @@ def test_met_type1_variation_propagation(events, params):
     for v in [x for x in captured if "AK8" in x][:1]:
         assert np.allclose(captured[v], captured["nominal"]), \
             f"AK8 variation {v} must not change the AK4-jet-based MET"
+
+@pytest.mark.parametrize("year,jet_type", [("2018", "AK4PFchs"), ("2018_v15", "AK4PFPuppi")])
+@pytest.mark.parametrize("sort_by_pt", [True, False])
+def test_hem2018_calibrator(params, year, jet_type, sort_by_pt):
+    from omegaconf import OmegaConf
+    from pocket_coffea.lib.jets import jets_in_original_order
+
+    def jet(pt, eta, phi):
+        # rawFactor = 0.2 for every jet; the energy fractions pass the NanoAODv15 tight ID
+        return {"pt": pt, "mass": pt / 5, "eta": eta, "phi": phi, "jetId": 6, "rawFactor": 0.2,
+                "chHEF": 0.5, "neHEF": 0.1, "chEmEF": 0.1, "neEmEF": 0.1, "muEF": 0.0,
+                "chMultiplicity": 5, "neMultiplicity": 5}
+
+    class Events(dict):
+        # NanoEvents-like: collections by name + metadata (read by compute_jetId)
+        metadata = {"isMC": True, "filename": "test.root", "nano_version": 15 if year == "2018_v15" else 9}
+
+    jets = ak.Array([[jet(100.0, -2.0, -1.0), jet(90.0, -2.7, -1.0), jet(70.0, 0.5, 0.2)]])
+    # the CorrT1METJet collection is aliased to the AK4 jet type: it must not be shifted
+    events = Events(Jet=jets, CorrT1METJet=jets)
+
+    params = OmegaConf.merge(params, {"jets_calibration": {"sort_by_pt": {year: {jet_type: sort_by_pt}}}})
+    calibrator = HEM2018Calibrator(params, metadata={"year": year, "isMC": True}, do_variations=True)
+    calibrator.initialize(events)
+
+    assert calibrator.calibrated_collections == ["Jet"]
+    assert calibrator.variations == ["HEM2018Up", "HEM2018Down"]
+    # nominal and HEM2018Up keep the collections of the previous calibrators
+    assert calibrator.calibrate(events, orig_colls={}, variation="nominal") == {}
+    assert calibrator.calibrate(events, orig_colls={}, variation="HEM2018Up") == {}
+
+    down = calibrator.calibrate(events, orig_colls={}, variation="HEM2018Down")
+    assert list(down.keys()) == ["Jet"]
+    down = down["Jet"]
+    if sort_by_pt:
+        assert np.allclose(ak.to_numpy(down.pt[0]), [80.0, 70.0, 58.5])
+        assert ak.to_list(down["pocket_sortidx"][0]) == [0, 2, 1]
+    else:
+        assert np.allclose(ak.to_numpy(down.pt[0]), [80.0, 58.5, 70.0])
+        assert "pocket_sortidx" not in down.fields
+    down = jets_in_original_order(down)
+    assert np.allclose(ak.to_numpy(down.mass[0]), [16.0, 11.7, 14.0])
+    # raw pt is invariant
+    assert np.allclose(ak.to_numpy(down.pt[0] * (1 - down.rawFactor[0])), [80.0, 72.0, 56.0])
+
+
+def test_hem2018_calibrator_inactive(params):
+    for metadata in [{"year": "2017", "isMC": True}, {"year": "2018", "isMC": False}]:
+        calibrator = HEM2018Calibrator(params, metadata=metadata, do_variations=True)
+        assert calibrator.calibrated_collections == []
+        assert calibrator.variations == []
+
+
+def test_met_type1_corrT1METJet_emef_cut(params):
+    """The CorrT1METJet EM-fraction cut (EmEF < 0.9) must apply when the CorrT1METJet
+    collection has the EmEF field (NanoAODv12+ / Run2 NanoAODv15). The Jet collection
+    has chEmEF/neEmEF, never EmEF."""
+    def jet(pt, phi):
+        return {"pt": pt, "phi": phi, "rawFactor": 0.0, "muonSubtrFactor": 0.0,
+                "chEmEF": 0.0, "neEmEF": 0.0}
+
+    def corrt1(raw_pt, phi, emef):
+        # rawFactor = 0.5 -> corrected pt = 2 x raw pt
+        return {"rawPt": raw_pt, "phi": phi, "rawFactor": 0.5, "muonSubtrFactor": 0.0, "EmEF": emef}
+
+    events = ak.Array([{
+        "RawPuppiMET": {"pt": 50.0, "phi": 0.0},
+        "PuppiMET": {"pt": 50.0, "phi": 0.0},
+        # below 15 GeV: no type-1 term from the Jet collection
+        "Jet": [jet(10.0, 0.0)],
+        # corrected pt 20 GeV for both: only the first one passes EmEF < 0.9
+        "CorrT1METJet": [corrt1(10.0, 0.0, 0.0), corrt1(10.0, np.pi / 2, 0.95)],
+    }])
+    calibrator = METCalibrator(params, metadata={"year": "2018_v15", "isMC": True})
+    calibrator.initialize(events)
+    met = calibrator.calibrate(events, orig_colls={}, variation="nominal")
+
+    # RawMET (50, 0) minus the type-1 term (20 - 10) of the first CorrT1METJet along x
+    assert np.allclose(ak.to_numpy(met["PuppiMET.pt"]), [40.0])
+    assert np.allclose(ak.to_numpy(met["PuppiMET.phi"]), [0.0])

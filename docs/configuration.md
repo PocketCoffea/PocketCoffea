@@ -515,6 +515,19 @@ In default `"skim"` mode the skim is a pure "drop obviously useless events" stag
 look at branches that exist before any object correction. This is the standard recipe and what the rest of the
 documentation assumes.
 
+#### Resubmitting a partially failed skim
+
+Set `workflow_options={"skim_skip_existing": True}` to skip completely a chunk whose output file already exists at
+the destination and is readable (the file is opened with uproot, also through XRootD; its size must reach the end
+recorded in the ROOT header; a missing, truncated or corrupted file is processed again). The check runs at
+the start of `process()`, so a skipped chunk does not run the skim, the calibration loop or the preselection
+(important for `skim_mode: "presel_any_variation"`). The skim outputs are taken from the existing file: cutflow
+`skim` and `nskimmed_events` from its number of entries, `sum_genweights_skimmed` from its `genWeight` sum.
+`cutflow["initial"]` and `sum_genweights` are still computed from the input chunk, so the skimmed dataset
+definition stays complete. Use it only when you resubmit the **same** config with the **same** chunksize: the output
+filename is built from the input file uuid and the chunk entry range, so a different chunksize produces new files and
+the old ones are stale. A file written with a different skim or preselection is also accepted as it is.
+
 #### `skim_mode: "presel_any_variation"`
 
 The variation-aware mode lets you push the skim much closer to the analysis preselection without losing events that
@@ -641,7 +654,7 @@ physically correct behaviour for cross-section normalisation.
 #### Practical tips
 
 - **Run the skim on `condor@lxplus`.** Each condor job produces its own slice of skimmed files; failed jobs can be
-  resubmitted individually with `--recreate-jobs` (see `running.md`). The dask scheduler is overkill for an embarrassingly
+  resubmitted individually with `pocket-coffea check-jobs --recreate` (see `running.md`). The dask scheduler is overkill for an embarrassingly
   parallel write-only step.
 - **`hadd` the per-chunk files** afterwards with `pocket-coffea hadd-skimmed-files` to reduce file count and size
   amplification (typical chunk files are ~tens of MB). The post-hadd helper produces an updated dataset definition JSON

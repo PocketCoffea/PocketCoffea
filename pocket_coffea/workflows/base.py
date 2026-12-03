@@ -21,9 +21,9 @@ from ..lib.columns_manager import ColumnsManager
 from ..lib.hist_manager import HistManager
 from ..lib.jets import load_jet_factory
 from ..lib.calibrators.calibrators_manager import CalibratorsManager
-from ..utils.skim import uproot_writeable, copy_file, apply_skim_sumgenweights_override
+from ..utils.skim import uproot_writeable, copy_file, apply_skim_sumgenweights_override, read_skimmed_file
 from ..utils.utils import dump_ak_array
-from ..utils.metadata import to_bool
+from ..utils.metadata import to_bool, resolve_chunk_metadata
 from ..lib.delayed_eval import DelayedEvalBranchManager
 
 from ..utils.configurator import Configurator
@@ -107,6 +107,7 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                 for v, vcfg in self.cfg.variables.items()
                 if vcfg.metadata_hist
             },
+            "processing_time": {},
             "datasets_metadata":{ } #year:sample:subsample
         }
 
@@ -128,30 +129,30 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         - `_sample`: category of the events, used in the processing to parametrize things
         - `_samplePart`: subcategory of the events, used in the processing to parametrize things
         '''
-        self._dataset = self.events.metadata["dataset"] # this is the name given to the fileset
-        self._sample = self.events.metadata["sample"] # this is the name of the sample
-        self._samplePart = self.events.metadata.get("part", None) # this is the (optional) name of the part of the sample
+        self._dataset = self.events_metadata["dataset"] # this is the name given to the fileset
+        self._sample = self.events_metadata["sample"] # this is the name of the sample
+        self._samplePart = self.events_metadata.get("part", None) # this is the (optional) name of the part of the sample
 
-        self._year = self.events.metadata["year"]
-        self._isMC = to_bool(self.events.metadata["isMC"])
+        self._year = self.events_metadata["year"]
+        self._isMC = to_bool(self.events_metadata["isMC"])
         # if the dataset is a skim the sumgenweights are scaled by the skim efficiency
-        self._isSkim = to_bool(self.events.metadata.get("isSkim", False))
+        self._isSkim = to_bool(self.events_metadata.get("isSkim", False))
         if self._isMC:
             self._era = "MC"
-            self._xsec = self.events.metadata["xsec"]
+            self._xsec = self.events_metadata["xsec"]
         else:
-            self._era = self.events.metadata["era"]
+            self._era = self.events_metadata["era"]
         # Loading metadata for subsamples
         self._hasSubsamples = self.cfg.has_subsamples[self._sample]
         # Extract nano version
-        if "nano_version" in self.events.metadata:
-            self.nano_version = self.events.metadata["nano_version"]
+        if "nano_version" in self.events_metadata:
+            self.nano_version = self.events_metadata["nano_version"]
         else:
             if self._isMC:
                 # Try to extract from the sample name
-                if "NanoAODv12" in self.events.metadata["filename"]:
+                if "NanoAODv12" in self.events_metadata["filename"]:
                     self.nano_version = 12
-                elif "NanoAODv15" in self.events.metadata["filename"]:
+                elif "NanoAODv15" in self.events_metadata["filename"]:
                     self.nano_version = 15
                 else:
                     # For MC if it's not defined we take the default nano version
@@ -225,17 +226,8 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                 self.events["skimRescaleGenWeight"] =  np.ones(self.nEvents_after_skim) * self.output['sum_genweights'][self._dataset] / skimmed_sumw
             self.output['sum_genweights_skimmed'] = { self._dataset : skimmed_sumw }
 
-        filename = (
-            "__".join(
-                [
-                    self._dataset,
-                    self.events.metadata['fileuuid'],
-                    str(self.events.metadata['entrystart']),
-                    str(self.events.metadata['entrystop']),
-                ]
-            )
-            + ".root"
-        )
+        filename = self.skimmed_chunk_filename()
+        destination = os.path.join(self.cfg.save_skimmed_files_folder, self._dataset, filename)
         # Write the chunk in a temporary working directory instead of the cwd,
         # which is often on AFS: TMPDIR (or the HTCondor scratch) points to
         # node-local storage. copy_file deletes the local file after the copy;
@@ -254,12 +246,41 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
         # save the new file location for the new dataset definition
-        self.output["skimmed_files"] = {
-            self._dataset: [
-                os.path.join(self.cfg.save_skimmed_files_folder, self._dataset, filename)
-            ]
-        }
+        self.output["skimmed_files"] = {self._dataset: [destination]}
         self.output["nskimmed_events"] = {self._dataset: [self.nEvents_after_skim]}
+
+    def skimmed_chunk_filename(self):
+        '''Name of the skimmed ROOT file of this chunk: input file uuid + entry range.'''
+        return "__".join(
+            [
+                self._dataset,
+                self.events.metadata['fileuuid'],
+                str(self.events.metadata['entrystart']),
+                str(self.events.metadata['entrystop']),
+            ]
+        ) + ".root"
+
+    def skip_existing_skimmed_chunk(self):
+        '''workflow_options["skim_skip_existing"]: on a resubmission, if the
+        skimmed file of this chunk already exists and is readable, fill the skim
+        outputs (cutflow, sum_genweights_skimmed, file list, nevents) from that
+        file and return True, so the caller skips skim, calibration and
+        preselection. A missing, partial or corrupted file returns False and the
+        chunk is processed again. Call it after sum_genweights is filled.'''
+        filename = self.skimmed_chunk_filename()
+        destination = os.path.join(self.cfg.save_skimmed_files_folder, self._dataset, filename)
+        info = read_skimmed_file(destination, self._isMC)
+        if info is None:
+            return False
+        nevents, skimmed_sumw = info
+        logging.info(f"[skim] {self._dataset}: {filename} exists with {nevents} events, skip chunk")
+        self.nEvents_after_skim = nevents
+        self.output['cutflow']['skim'][self._dataset] = nevents
+        if self._isMC:
+            self.output['sum_genweights_skimmed'] = {self._dataset: skimmed_sumw}
+        self.output["skimmed_files"] = {self._dataset: [destination]}
+        self.output["nskimmed_events"] = {self._dataset: [nevents]}
+        return True
 
     @abstractmethod
     def apply_object_preselection(self, variation):
@@ -496,6 +517,7 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
             subsamples=self._subsamples[self._sample],
             shape_variation=variation,
             custom_fields=self.custom_histogram_fields,
+            metadata=self.events_metadata,
         )
         # Saving the output for each sample/subsample
         for subs in self._subsamples[self._sample].keys():
@@ -686,6 +708,10 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                     self.output["processing_metadata"][f"throughput_per_chunk_{k}"][
                         self._sample][self._dataset] = hepc.hist_obj
 
+    def save_processing_time(self):
+        self.stop_time = time.perf_counter()
+        self.output["processing_time"][self._dataset] = self.stop_time - self.start_time
+
 
     def initialize_calibrators(self):
         '''Creates the calibator manager and initialize all the calibrators.
@@ -795,8 +821,11 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
           - define histograms
           - count events in each category
         '''
-        self.start_time = time.time()
+        self.start_time = time.perf_counter()
         self.events = events
+        # Dataset-level metadata from the config fileset: coffea 0.7 mixes it up
+        # when two datasets share a file (see resolve_chunk_metadata)
+        self.events_metadata = resolve_chunk_metadata(events.metadata, self.cfg.filesets)
         # Define the accumulator instance for this chunk
         self.output = copy.deepcopy(self.output_format)
 
@@ -826,15 +855,21 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         # BE CAREFUL: objects are not corrected and cleaned at this stage, the skimming
         # selections MUST be loose and inclusive w.r.t the final selections.
         #########################
+        skim_mode = self.workflow_options.get("skim_mode", "skim") if self.workflow_options else "skim"
+        self._announce_skim_mode(skim_mode)
+        if (self.cfg.save_skimmed_files
+                and skim_mode in ("skim", "presel_any_variation")
+                and self.workflow_options.get("skim_skip_existing", False)
+                and self.skip_existing_skimmed_chunk()):
+            return self.output
+
         # Customization point for derived workflows before skimming
         self.process_extra_before_skim()
         # MET filter, lumimask, + custom skimming function
         self.skim_events()
         if not self.has_events:
+            self.save_processing_time()
             return self.output
-
-        skim_mode = self.workflow_options.get("skim_mode", "skim") if self.workflow_options else "skim"
-        self._announce_skim_mode(skim_mode)
 
         if self.cfg.save_skimmed_files and skim_mode == "skim":
             logging.info(
@@ -842,6 +877,7 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                 f"(skim cuts on raw NanoAOD, no calibration / no preselection)."
             )
             self.export_skimmed_chunk()
+            self.save_processing_time()
             return self.output
 
         # --- Systematic-aware skimming logic
@@ -882,9 +918,11 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
             )
 
             if not self.has_events:
+                self.save_processing_time()
                 return self.output
 
             self.export_skimmed_chunk()
+            self.save_processing_time()
             return self.output
         # --------------------------
 
@@ -963,7 +1001,7 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
             # Count events
             self.count_events(variation)
 
-        self.stop_time = time.time()
+        self.save_processing_time()
         self.save_processing_metadata()
         return self.output
 

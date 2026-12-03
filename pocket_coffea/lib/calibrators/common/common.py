@@ -3,7 +3,7 @@ import numpy as np
 import vector
 import awkward as ak
 import cachetools
-from pocket_coffea.lib.jets import met_correction_after_jec, jet_correction_corrlib, msoftdrop_correction, JET_SORTIDX_FIELD
+from pocket_coffea.lib.jets import met_correction_after_jec, jet_correction_corrlib, msoftdrop_correction, JET_SORTIDX_FIELD, compute_jetId
 from pocket_coffea.lib.leptons import (
     get_ele_scaled, 
     get_ele_smeared, 
@@ -106,6 +106,8 @@ class JetsCalibrator(Calibrator):
             
             # print(f"Doing JECS for {jet_type}/{jet_coll_name}/{jet_type_alias}.")
             # print(f"Variations for {jet_type_alias}: {self.jet_calib_param.variations[jet_type_alias][self._year]}")
+            # `by_level` in the calibration parameters selects whether the JEC is the single
+            # compound correction or the list of single levels applied one by one
             corrected_jets = jet_correction_corrlib(
                 calib_params=self.jet_calib_param.jet_types[jet_type_alias][self._year],
                 variations=self.jet_calib_param.variations[jet_type_alias][self._year],
@@ -121,6 +123,7 @@ class JetsCalibrator(Calibrator):
                 nano_version=nano_aod_version,
                 jec_syst=self.do_variations,
                 apply_jer=self.jet_calib_param.apply_jer_MC[self.year][jet_type_alias] if self.isMC else False,
+                jets_mitigation=self.jet_calib_param.get("jets_mitigation"),
             )
             # update the rawFactor of the corrected jets
             #print(f"Calibrating jet collection {jet_coll_name} with jet type {jet_type} and alias {jet_type_alias}. " + f"Year: {self._year}")
@@ -206,14 +209,7 @@ class JetsCalibrator(Calibrator):
             btag_b='btagPNetB'
             btag_cvl='btagPNetCvL'
             do_plus_neutrino = "PlusNeutrino" in jet_type
-        elif "UParTAK4V1" in jet_type:
-            # Use UParTAK4V1 regression
-            pt_raw_corr='UParTAK4V1RegPtRawCorr'
-            pt_raw_corr_neutrino='UParTAK4V1RegPtRawCorrNeutrino'
-            btag_b='btagUParTAK4B'
-            btag_cvl='btagUParTAK4CvL'
-            do_plus_neutrino = "PlusNeutrino" in jet_type
-        elif "UParTAK4" in jet_type:
+        elif "UParT" in jet_type:
             # Use UParTAK4 regression
             pt_raw_corr='UParTAK4RegPtRawCorr'
             pt_raw_corr_neutrino='UParTAK4RegPtRawCorrNeutrino'
@@ -222,7 +218,7 @@ class JetsCalibrator(Calibrator):
             do_plus_neutrino = "PlusNeutrino" in jet_type
         else:
             raise ValueError(f"Regression algorithm {jet_type} is not supported."+
-                             " Supported algorithms are: PNet, UParTAK4, UParTAK4V1.")
+                             " Supported algorithms are: PNet, UParT.")
 
         # Check if required fields exist
         required_fields = ['rawFactor', pt_raw_corr, pt_raw_corr_neutrino, btag_b, btag_cvl]
@@ -238,7 +234,7 @@ class JetsCalibrator(Calibrator):
             reg_j_factor = j_flat[pt_raw_corr]
             if do_plus_neutrino:
                 reg_j_factor = reg_j_factor * j_flat[pt_raw_corr_neutrino]
-        elif "UParTAK4" in jet_type:
+        elif "UParT" in jet_type:
             if do_plus_neutrino:
                 reg_j_factor = j_flat[pt_raw_corr_neutrino]
             else:                
@@ -373,6 +369,15 @@ class JetsCalibrator(Calibrator):
         elif direction == "down":
             out[jet_coll_name]["pt"] = self.jets_calibrated[jet_coll_name][f"pt_{variation_type}_down"]
             out[jet_coll_name]["mass"] = self.jets_calibrated[jet_coll_name][f"mass_{variation_type}_down"]
+
+        # Factor bookkeeping must follow the selected variation as well as pt.
+        # MET can then remove JER independently without removing a JES shift.
+        # Every variation named JER* (e.g. an analysis split of JER in |eta|) is a JER shift.
+        nominal = self.jets_calibrated[jet_coll_name]
+        ratio = ak.where(nominal.pt != 0, out[jet_coll_name].pt / nominal.pt, 1.)
+        factor = "jer_factor" if variation_type.upper().startswith("JER") else "jec_factor"
+        if factor in nominal.fields:
+            out[jet_coll_name][factor] = nominal[factor] * ratio
 
         # Keep the rawFactor consistent with the varied pt. The raw pt is invariant, so
         # rawFactor = 1 - pt_raw/pt, exactly as initialize() computes it for the nominal.
@@ -540,6 +545,93 @@ class JetsSoftdropMassCalibrator(Calibrator):
    
         return out
 
+
+###########################################
+class HEM2018Calibrator(Calibrator):
+    """One-sided 2018 HEM15/16 jet-response variation for MC.
+
+    HEM2018Down scales pt and mass of the tight-ID jets with pt > 15 GeV in the HEM region
+    (0.80 for -2.5 < eta < -1.3, 0.65 for -3.0 < eta < -2.5, -1.57 < phi < -0.87);
+    HEM2018Up is the nominal. It acts on the AK4 CHS and Puppi jet collections of
+    `jets_calibration.collection[year]` and re-sorts them by pt following
+    `jets_calibration.sort_by_pt`. Run it after the JetsCalibrator and before the
+    METCalibrator, so that the shift propagates to the type-1 MET via rawFactor.
+    """
+
+    name = "HEM2018"
+    has_variations = True
+    isMC_only = True
+    years = ["2018", "2018_v15"]
+    jet_types = ["AK4PFchs", "AK4PFPuppi"]
+
+    def __init__(self, params, metadata, do_variations, **kwargs):
+        super().__init__(params, metadata, do_variations, **kwargs)
+        # instance attributes: the CalibratorsManager reads them after the constructor
+        self.calibrated_collections = []
+        self.sort_by_pt = {}
+        if self.isMC and self.year in self.years:
+            jet_calib = self.params.jets_calibration
+            aliases = jet_calib.get("collection_name_alias", {}).get(self.year, {})
+            # select by jet type, not by alias: CorrT1METJet types alias to AK4PFchs/AK4PFPuppi
+            for jet_type, jet_coll_name in jet_calib.collection[self.year].items():
+                if jet_type not in self.jet_types or jet_coll_name is None:
+                    continue
+                alias = aliases.get(jet_type, jet_type)
+                self.calibrated_collections.append(jet_coll_name)
+                self.sort_by_pt[jet_coll_name] = jet_calib.sort_by_pt[self.year][alias]
+
+        if self.do_variations and self.calibrated_collections:
+            self._variations = ["HEM2018Up", "HEM2018Down"]
+        else:
+            self._variations = []
+
+    def initialize(self, events):
+        pass
+
+    def calibrate(self, events, orig_colls, variation, already_applied_calibrators=None):
+        # Only HEM2018Down changes the jets: for every other variation keep the collections
+        # as produced by the previous calibrators.
+        if variation != "HEM2018Down":
+            return {}
+
+        out = {}
+        for jet_coll_name in self.calibrated_collections:
+            jets = copy.copy(events[jet_coll_name])
+            # tight ID as in the jet preselection (NanoAODv15 has no jetId branch)
+            jet_id = compute_jetId(events, jet_coll_name, self.params, self.year)
+            common_mask = (
+                (jets.pt > 15.0)
+                & ((jet_id & 2) > 0)
+                & (jets.phi > -1.57)
+                & (jets.phi < -0.87)
+            )
+            hem_20 = common_mask & (jets.eta > -2.5) & (jets.eta < -1.3)
+            hem_35 = common_mask & (jets.eta > -3.0) & (jets.eta < -2.5)
+            scale = ak.where(hem_20, 0.80, ak.where(hem_35, 0.65, 1.0))
+
+            shifted_pt = jets.pt * scale
+            # keep the raw pt invariant: pt_raw = pt*(1-rawFactor) = shifted_pt*(1-new rawFactor)
+            shifted_raw_factor = ak.where(
+                shifted_pt != 0, 1.0 - (1.0 - jets.rawFactor) * jets.pt / shifted_pt, 0.0
+            )
+            jets = ak.with_field(jets, shifted_pt, "pt")
+            jets = ak.with_field(jets, jets.mass * scale, "mass")
+            jets = ak.with_field(jets, shifted_raw_factor, "rawFactor")
+
+            if self.sort_by_pt[jet_coll_name]:
+                # compose with the permutation of the previous calibrators so that
+                # jets_in_original_order still restores the NanoAOD order
+                if JET_SORTIDX_FIELD in jets.fields:
+                    previous_sortidx = jets[JET_SORTIDX_FIELD]
+                else:
+                    previous_sortidx = ak.local_index(jets.pt, axis=1)
+                new_sortidx = ak.argsort(jets.pt, axis=1, ascending=False)
+                jets = jets[new_sortidx]
+                jets = ak.with_field(jets, previous_sortidx[new_sortidx], JET_SORTIDX_FIELD)
+
+            out[jet_coll_name] = jets
+        return out
+
 ###########################################
 class METCalibrator(Calibrator):
 
@@ -562,6 +654,20 @@ class METCalibrator(Calibrator):
         self.calibrated_collections = [f"{self.met_branch}.pt", f"{self.met_branch}.phi"]
         self.jet_collection = self.met_calib_cfg.Jet_collection
         self._variations = ["unclust_EnUp", "unclust_EnDown"]
+        # Optional Run-3 PUPPI controls; historical defaults are retained.
+        self.max_abs_eta = self.met_calib_cfg.get("max_abs_eta", None)
+        if self.max_abs_eta is not None:
+            self.max_abs_eta = float(self.max_abs_eta)
+            if not np.isfinite(self.max_abs_eta) or self.max_abs_eta <= 0:
+                raise ValueError("MET max_abs_eta must be finite and positive")
+        self.propagate_jer = self.met_calib_cfg.get("propagate_jer", True)
+        self.store_components = self.met_calib_cfg.get("store_components", False)
+        # Lepton-scale propagation is not part of the JME Type-1 recipe; it is an
+        # analysis choice. Default True keeps the historical behaviour.
+        self.propagate_leptons = bool(self.met_calib_cfg.get("propagate_leptons", True))
+        self.component_fields = [f"delta_{kind}_{axis}" for kind in ("jet", "lowpt", "electron", "muon") for axis in ("px", "py")]
+        if self.store_components:
+            self.calibrated_collections += [f"{self.met_branch}.{field}" for field in self.component_fields]
        
     def initialize(self, events):
         pass
@@ -573,7 +679,9 @@ class METCalibrator(Calibrator):
         met_final = vector.zip({"rho": events[self.rawMet_branch]["pt"], 
                                 "phi": events[self.rawMet_branch]["phi"]})
 
-        # Check if the MET calibration is active 
+        components = ({field: ak.zeros_like(events[self.rawMet_branch]["pt"])
+                       for field in self.component_fields} if self.store_components else {})
+        # Check if the MET calibration is active
         if self.met_calib_active:
             # print("Calibrating METs using jet collection:", self.jet_collection)
             jets_calib = events[self.jet_collection]
@@ -587,10 +695,16 @@ class METCalibrator(Calibrator):
 
             corrT1METJet = events[self.corrT1METJet_branch]
             corrT1METJet_jecL1L2L3 = 1./(1. - corrT1METJet["rawFactor"])
-            # TODO (deferred): CorrT1METJet is not calibrated by the jet calibrator, so its
-            # rawFactor/rawPt stay at the nominal NanoAOD values for every variation and its
-            # type-1 MET contribution does not vary with JES/JER. Propagating that variation
-            # requires evaluating the JEC (+ its variations) on CorrT1METJet.
+            # CorrT1METJet can be calibrated by JetsCalibrator when configured.
+            # Its rawFactor must describe the selected calibrated/varied collection.
+            if self.isMC and not self.propagate_jer:
+                for jets in (jets_calib, corrT1METJet):
+                    if "jer_factor" not in jets.fields:
+                        raise ValueError("MET-only JER control requires JetsCalibrator jer_factor bookkeeping")
+                    if ak.any((jets.jer_factor <= 0) | ~np.isfinite(jets.jer_factor)):
+                        raise ValueError("Invalid jer_factor in Type-1 MET inputs")
+                jet_jecL1L2L3 = jet_jecL1L2L3 / jets_calib.jer_factor
+                corrT1METJet_jecL1L2L3 = corrT1METJet_jecL1L2L3 / corrT1METJet.jer_factor
 
             jet_pt_noMuRaw = jets_calib["pt"] * (1. - jets_calib["rawFactor"])*(1. - jets_calib["muonSubtrFactor"])
             if "muonSubtrDeltaPhi" in jets_calib.fields:
@@ -610,11 +724,15 @@ class METCalibrator(Calibrator):
             
             mask_jets = (jet_pt_noMuL1L2L3>15) & \
                         (jets_calib["chEmEF"] + jets_calib["neEmEF"] < 0.9) 
-            if "EmEF" in jets_calib.fields:
+            if "EmEF" in corrT1METJet.fields:
                 mask_corrT1METJet = (corrT1METJet_pt_noMuL1L2L3 > 15) & \
                                     (corrT1METJet["EmEF"] < 0.9)
             else:
                 mask_corrT1METJet = corrT1METJet_pt_noMuL1L2L3 > 15
+
+            if self.max_abs_eta is not None:
+                mask_jets = mask_jets & (abs(jets_calib.eta) < self.max_abs_eta)
+                mask_corrT1METJet = mask_corrT1METJet & (abs(corrT1METJet.eta) < self.max_abs_eta)
 
             jet_p2D_noMuL1L2L3 = vector.zip({"rho": jet_pt_noMuL1L2L3[mask_jets], 
                                             "phi": jet_phi_noMuRaw[mask_jets]})
@@ -636,6 +754,9 @@ class METCalibrator(Calibrator):
                 }
             )
             met_final = met_final - jet_p2D_corrTerMET_sum
+            if self.store_components:
+                components["delta_jet_px"] = jet_p2D_corrTerMET_sum.x
+                components["delta_jet_py"] = jet_p2D_corrTerMET_sum.y
 
             # Do the same for the corrT1METJet part
             corrT1METJet_p2D_corrTerMET_sum = vector.zip(
@@ -645,10 +766,13 @@ class METCalibrator(Calibrator):
                 }
             )
             met_final = met_final - corrT1METJet_p2D_corrTerMET_sum
+            if self.store_components:
+                components["delta_lowpt_px"] = corrT1METJet_p2D_corrTerMET_sum.x
+                components["delta_lowpt_py"] = corrT1METJet_p2D_corrTerMET_sum.y
 
         # Now include electron and muon corrections if they are in the original columns
         # This means that they have been corrected.
-        if "Electron.pt" in orig_colls:
+        if self.propagate_leptons and "Electron.pt" in orig_colls:
             ele_p2D = vector.zip({"rho": orig_colls["Electron.pt"], 
                                   "phi": events["Electron"]["phi"]})
             ele_p2D_calib = vector.zip({"rho": events["Electron"]["pt"], 
@@ -660,8 +784,11 @@ class METCalibrator(Calibrator):
                 }
             )
             met_final = met_final - ele_p2D_delta_sum
+            if self.store_components:
+                components["delta_electron_px"] = ele_p2D_delta_sum.x
+                components["delta_electron_py"] = ele_p2D_delta_sum.y
         
-        if "Muon.pt" in orig_colls:
+        if self.propagate_leptons and "Muon.pt" in orig_colls:
             mu_p2D = vector.zip({"rho": orig_colls["Muon.pt"], 
                                   "phi": events["Muon"]["phi"]})
             mu_p2D_calib = vector.zip({"rho": events["Muon"]["pt"], 
@@ -673,7 +800,9 @@ class METCalibrator(Calibrator):
                 }
             )
             met_final = met_final - mu_p2D_delta_sum
-
+            if self.store_components:
+                components["delta_muon_px"] = mu_p2D_delta_sum.x
+                components["delta_muon_py"] = mu_p2D_delta_sum.y
         # Check for the unclustered energy variation 
         # It is taken from the PuppiMET collection and reapplied
         if variation in ["unclust_EnUp", "unclust_EnDown"]:
@@ -708,8 +837,11 @@ class METCalibrator(Calibrator):
                 
 
 
-        return {f"{self.met_branch}.pt" : met_final.rho,
-                f"{self.met_branch}.phi" : met_final.phi}
+        out = {f"{self.met_branch}.pt": met_final.rho,
+               f"{self.met_branch}.phi": met_final.phi}
+        if self.store_components:
+            out.update({f"{self.met_branch}.{field}": value for field, value in components.items()})
+        return out
 
 
 
@@ -997,5 +1129,9 @@ class MuonsCalibrator(Calibrator):
 
 #########################################
 default_calibrators_sequence = [
-    JetsCalibrator, ElectronsScaleCalibrator, MuonsCalibrator, METCalibrator
+    JetsCalibrator,
+    HEM2018Calibrator,
+    ElectronsScaleCalibrator,
+    MuonsCalibrator,
+    METCalibrator,
 ]

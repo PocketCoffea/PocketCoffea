@@ -93,6 +93,23 @@ def copy_file(
     pathlib.Path(local_file).unlink()
 
 
+def read_skimmed_file(path: str, isMC: bool):
+    '''Return (num_entries, sum of genWeight or None) of the Events tree at
+    `path` (local or root://). A file shorter than the end recorded in its
+    ROOT header (fEND) is a truncated copy. Any error (missing, truncated or
+    corrupted file) returns None so that the caller reprocesses the chunk.'''
+    import uproot
+    try:
+        with uproot.open(path) as f:
+            if f.file.source.num_bytes < f.file.fEND:
+                raise OSError(f"truncated: {f.file.source.num_bytes} < fEND={f.file.fEND} bytes")
+            tree = f["Events"]
+            sumw = float(tree["genWeight"].array(library="np").sum()) if isMC else None
+            return tree.num_entries, sumw
+    except Exception as err:
+        logging.info(f"read_skimmed_file: cannot read {path}: {err}")
+        return None
+
 
 def apply_skim_sumgenweights_override(accumulator, filesets):
     '''Override `accumulator['sum_genweights']` and
@@ -161,17 +178,27 @@ def save_skimed_dataset_definition(processing_out, fileout, check_initial_events
     sum_genweights_total = processing_out.get("sum_genweights", {})
     sum_signOf_genweights_total = processing_out.get("sum_signOf_genweights", {})
     # Now add the files
+    inconsistent = []
     for key in datasets_metadata.keys():
         # We first check that the total number of initial events
         # corresponds to the initial number of the events in the metadata
         # to check if we are not missing any event
-        if check_initial_events and int(datasets_metadata[key]["nevents"]) != processing_out["cutflow"]["initial"][key]:
+        nmeta = int(datasets_metadata[key]["nevents"])
+        ncutflow = processing_out["cutflow"]["initial"][key]
+        if check_initial_events and nmeta != ncutflow:
+            msg = f"{key}: metadata nevents={nmeta}, cutflow initial={ncutflow}, missing={nmeta - ncutflow} ({(nmeta - ncutflow) / nmeta * 100:.3f}%)"
             if key in skip_initial_events_check_datasets:
-                print(f"WARNING: The number of initial events in the metadata ({datasets_metadata[key]['nevents']}) is different from the number of initial events in the cutflow ({processing_out['cutflow']['initial'][key]}) for dataset {key}, but the check was explicitly skipped for it.")
+                print(f"WARNING: Inconsistent number of initial events, but the check was explicitly skipped for it. {msg}")
             else:
-                print(f"ERROR: The number of initial events in the metadata is different from the number of initial events in the cutflow for dataset {key}")
-                raise Exception("Inconsistent number of initial events in the output of the skimming processing")
+                print(f"ERROR: Inconsistent number of initial events. {msg}")
+                inconsistent.append(key)
 
+        if key in inconsistent:
+            continue
+        if key not in processing_out["skimmed_files"]:
+            # No chunk of this dataset passed the skim: no files to list
+            print(f"WARNING: dataset {key} has 0 skimmed events, it is not written to {fileout}")
+            continue
         # Count the remaining events
         datasets_info[key] =  {
             "metadata": datasets_metadata[key],
@@ -188,6 +215,10 @@ def save_skimed_dataset_definition(processing_out, fileout, check_initial_events
             datasets_info[key]["metadata"]["sum_genweights"] = float(sum_genweights_total[key])
         if key in sum_signOf_genweights_total:
             datasets_info[key]["metadata"]["sum_signOf_genweights"] = float(sum_signOf_genweights_total[key])
+
+    if inconsistent:
+        raise Exception(f"Inconsistent number of initial events in the output of the skimming processing for {len(inconsistent)} dataset(s): {inconsistent}. "
+                        f"Pass them with --skip-initial-events-check to merge-outputs to tolerate the mismatch.")
 
     # Save the json
     with open(fileout, "w") as f:
