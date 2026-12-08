@@ -280,7 +280,7 @@ def lepton_selection_promptMVA(events, lepton_flavour, params, year,
         passes_dxy_check = abs(leptons.dxy) < cuts["dxy"]
         passes_dz_check = abs(leptons.dz) < cuts["dz"]
         if "iso" in cuts.keys():
-            passes_iso = leptons.pfRelIso03_all < cuts["iso"]
+            passes_iso = leptons.miniPFRelIso_all < cuts["iso"]
         if apply_mva_cut:
             pass_id = leptons[mva_var] > cuts["mva_wp"][year]
         else:
@@ -292,7 +292,7 @@ def lepton_selection_promptMVA(events, lepton_flavour, params, year,
 
     elif lepton_flavour == "Muon":
         # Requirements on isolation and id
-        passes_iso = leptons.pfRelIso04_all < cuts["iso"]
+        passes_iso = leptons.miniPFRelIso_all < cuts["iso"]
         passes_sip3d = leptons.sip3d < cuts["sip3d"]
         passes_dxy_check = abs(leptons.dxy) < cuts["dxy"]
         passes_dz_check = abs(leptons.dz) < cuts["dz"]
