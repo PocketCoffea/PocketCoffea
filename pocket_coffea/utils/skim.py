@@ -97,14 +97,17 @@ def read_skimmed_file(path: str, isMC: bool):
     '''Return (num_entries, sum of genWeight or None) of the Events tree at
     `path` (local or root://). A file shorter than the end recorded in its
     ROOT header (fEND) is a truncated copy. Any error (missing, truncated or
-    corrupted file) returns None so that the caller reprocesses the chunk.'''
+    corrupted file) returns None so that the caller reprocesses the chunk.
+    The sum is ak.sum of genWeight, as export_skimmed_chunk computes it, so
+    it has the same type (float32 for NanoAOD): merge-outputs refuses to
+    merge outputs whose sum_genweights_skimmed types differ.'''
     import uproot
     try:
         with uproot.open(path) as f:
             if f.file.source.num_bytes < f.file.fEND:
                 raise OSError(f"truncated: {f.file.source.num_bytes} < fEND={f.file.fEND} bytes")
             tree = f["Events"]
-            sumw = float(tree["genWeight"].array(library="np").sum()) if isMC else None
+            sumw = ak.sum(tree["genWeight"].array()) if isMC else None
             return tree.num_entries, sumw
     except Exception as err:
         logging.info(f"read_skimmed_file: cannot read {path}: {err}")
