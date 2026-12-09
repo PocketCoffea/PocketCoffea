@@ -134,8 +134,8 @@ lepton_scale_factors:
 
       "2024":
         files:
-          reco: ${cvmfs:Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15,EGM,electron.json.gz,2026-12-04}
-          id:   ${cvmfs:Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15,EGM,electron.json.gz,2026-12-04}
+          reco: ${cvmfs:Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15,EGM,electron.json.gz,2026-12-07}
+          id:   ${cvmfs:Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15,EGM,electron.json.gz,2026-12-07}
         name: Electron-ID-SF
         reco:
           pt_lt_20: RecoBelow20
@@ -318,7 +318,7 @@ lepton_scale_factors:
             smear: "SmearAndSyst"
           et_dependent: true
         '2024':
-          file: ${cvmfs:Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15,EGM,electronSS_EtDependent.json.gz,2026-12-04}
+          file: ${cvmfs:Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15,EGM,electronSS_EtDependent.json.gz,2026-12-07}
           correction_name:
             scale: "Scale"
             smear: "SmearAndSyst"
@@ -381,7 +381,7 @@ lepton_scale_factors:
         path: HLT_SF_Ele30_MVAiso80ID
       '2024':
         name: Electron-HLT-SF
-        file: ${cvmfs:Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15,EGM,electronHlt.json.gz,2026-12-04}
+        file: ${cvmfs:Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15,EGM,electronHlt.json.gz,2026-12-07}
         path: HLT_SF_Ele30_MVAiso80ID
 
       '2025':
