@@ -167,3 +167,24 @@ def test_read_skimmed_file_local(tmp_path):
     trunc = tmp_path / "trunc.root"
     trunc.write_bytes(good.read_bytes()[: good.stat().st_size // 2])
     assert read_skimmed_file(str(trunc), True) is None
+
+
+def test_read_skimmed_file_sum_has_the_skim_type(tmp_path):
+    """A resubmitted job reads sum_genweights_skimmed back from the skimmed
+    file; it must have the type export_skimmed_chunk gives it (ak.sum of the
+    float32 genWeight), or merge-outputs fails with a type mismatch between
+    the outputs of first and resubmitted jobs."""
+    import awkward as ak
+    import numpy as np
+    import uproot
+    from pocket_coffea.utils.skim import read_skimmed_file
+
+    weights = np.array([1.5, 2.25, -0.5], dtype=np.float32)
+    good = tmp_path / "good.root"
+    with uproot.recreate(good) as f:
+        f["Events"] = {"genWeight": weights, "event": np.arange(3)}
+    nevents, sumw = read_skimmed_file(str(good), True)
+    skimmed = ak.sum(ak.Array(weights))
+    assert nevents == 3
+    assert type(sumw) is type(skimmed) is np.float32
+    assert sumw == skimmed
