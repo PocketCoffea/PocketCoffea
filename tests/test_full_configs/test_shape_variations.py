@@ -13,7 +13,7 @@ import awkward as ak
 import hist
 from coffea.nanoevents import NanoEventsFactory, NanoAODSchema
 from pocket_coffea.parameters import defaults
-from tests.utils import check_single_bin_shift
+from tests.utils import check_single_bin_shift, XROOTD_TIMEOUT
 
 
 @pytest.fixture
@@ -41,6 +41,7 @@ def test_shape_variations_JEC_run2(base_path: Path, monkeypatch: pytest.MonkeyPa
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -94,6 +95,7 @@ def test_shape_variations_bysubsample(base_path: Path, monkeypatch: pytest.Monke
     executor = executor_factory.get()
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -170,6 +172,7 @@ def test_shape_variations_and_weights_bysubsample(base_path: Path, monkeypatch: 
     executor = executor_factory.get()
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -273,6 +276,7 @@ def test_shape_variations_JEC_run3(base_path: Path, monkeypatch: pytest.MonkeyPa
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -310,6 +314,7 @@ def test_shape_variations_ele_SS_run3(base_path: Path, monkeypatch: pytest.Monke
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -348,6 +353,7 @@ def test_shape_variation_default_sequence(base_path: Path, monkeypatch: pytest.M
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -389,6 +395,7 @@ def test_shape_variation_default_sequence_comparison_with_legacy_run2(base_path:
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -481,6 +488,7 @@ def test_shape_variation_default_sequence_comparison_with_legacy_run3(base_path:
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -565,6 +573,7 @@ def test_shape_variation_JEC_run3_pt_regression(base_path: Path, monkeypatch: py
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,

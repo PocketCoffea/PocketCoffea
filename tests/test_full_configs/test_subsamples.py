@@ -8,7 +8,7 @@ from pocket_coffea.executors import executors_base as executors_lib
 from coffea import processor
 from coffea.processor import Runner
 from coffea.util import load, save
-from tests.utils import compare_outputs, compare_columns, compare_totalweight
+from tests.utils import compare_outputs, compare_columns, compare_totalweight, XROOTD_TIMEOUT
 import numpy as np
 import awkward as ak
 from coffea.nanoevents import NanoEventsFactory, NanoAODSchema
@@ -50,6 +50,7 @@ def test_subsamples(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_f
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -92,6 +93,7 @@ def test_subsamples_and_weights(base_path: Path, monkeypatch: pytest.MonkeyPatch
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -148,6 +150,7 @@ def test_subsamples_and_weights_splitbysubsamples(base_path: Path, monkeypatch: 
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -225,6 +228,7 @@ def test_subsamples_wrong1(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,

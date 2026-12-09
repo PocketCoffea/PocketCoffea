@@ -9,7 +9,7 @@ from pocket_coffea.executors import executors_base as executors_lib
 from coffea import processor
 from coffea.processor import Runner
 from coffea.util import load, save
-from tests.utils import compare_outputs, compare_totalweight
+from tests.utils import compare_outputs, compare_totalweight, XROOTD_TIMEOUT
 import numpy as np
 import awkward as ak
 import hist
@@ -54,6 +54,7 @@ def test_new_weights(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -93,6 +94,7 @@ def test_custom_weights(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -161,6 +163,7 @@ def test_delayed_eval(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -317,6 +320,7 @@ def test_custom_weights_on_data(base_path: Path, monkeypatch: pytest.MonkeyPatch
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -355,6 +359,7 @@ def test_weights_data_subsamples(base_path: Path, monkeypatch: pytest.MonkeyPatc
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -408,6 +413,7 @@ def test_cartesian_categorization(base_path: Path, monkeypatch: pytest.MonkeyPat
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -453,6 +459,7 @@ def test_promptmva_eval(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -510,6 +517,7 @@ def test_skimming(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_fac
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -568,6 +576,7 @@ def test_skimming(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_fac
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -608,6 +617,7 @@ def test_skimming_hadd(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -669,6 +679,7 @@ def test_skimming_hadd(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -704,6 +715,7 @@ def test_columns_export(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -738,6 +750,7 @@ def test_columns_export_parquet(base_path: Path, monkeypatch: pytest.MonkeyPatch
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -785,6 +798,7 @@ def test_skimming_presel_any_variation(base_path: Path, monkeypatch: pytest.Monk
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,

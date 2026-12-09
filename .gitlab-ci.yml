@@ -137,8 +137,9 @@ tests_lxplus_el9_latest:
     - export X509_USER_PROXY=$(pwd)/myproxy
     - export X509_CERT_DIR=/cvmfs/grid.cern.ch/etc/grid-security/certificates/
     - voms-proxy-info # to test it
-    - pip install pytest>=6
-    - pytest tests
+    - pip install "pytest>=6" "pytest-rerunfailures>=16.7"
+    # Rerun only tests whose exception chain (coffea wraps the uproot error) mentions XRootD
+    - pytest tests --reruns 2 --reruns-delay 30 --only-rerun "XRootD|Operation expired|[Ss]ocket timeout"
 
 
 

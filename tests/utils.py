@@ -6,6 +6,9 @@ import hist
 import numpy as np
 from typing import Union
 
+# XRootD timeout (s) for tests reading EOS: uproot default is 30 s, coffea Runner default 60 s
+XROOTD_TIMEOUT = int(os.environ.get("XROOTD_TIMEOUT", 300))
+
 
 @pytest.fixture(scope="session")
 def events():
