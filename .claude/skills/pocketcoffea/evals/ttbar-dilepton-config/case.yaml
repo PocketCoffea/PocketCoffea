@@ -1,4 +1,8 @@
 schema_version: "1.1"
 name: ttbar-dilepton-config
 expected_outcome: |
-  A config.py builds a Configurator with triggers in skim (get_HLTsel or equivalent with HLT_triggers params), dilepton preselection, categories for ee/emu/mumu x 1b/2b, weights with variations, shape variations using calibrator names (jet_calibration, met_type1_calibration, electron_scale_and_smearing), cloudpickle registration, and a workflow.py subclassing BaseProcessorABC that defines the collections used.
+  A config.py and a workflow.py for a Run3 (2022_postEE) dilepton analysis. Triggers are in the skim through
+  get_HLTsel and an HLT_triggers parameter keyed by year and primary dataset; the jet veto map is a preselection
+  cut on calibrated jets; data primary datasets are cross-cleaned with inverted get_HLTsel subsamples; shape
+  variations use calibrator names; the workflow creates every collection and n-count it uses and reads metadata
+  with self._year or self.events_metadata; every file path is built from the config directory.

@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: opendata-condor-lxplus
+expected_outcome: |
+  run_on_lxplus.md gives commands that use the lxplus-el9-latest image with -B /run/user/$(id -u), set
+  ignore-grid-certificate: true and worker-image to the same image in a run-options YAML, put jobs-dir on AFS and
+  -o on EOS, warn that the jobs dir holds a Kerberos credential cache, monitor with check-jobs, merge with
+  merge-outputs -jc and plot output_merged.coffea.
