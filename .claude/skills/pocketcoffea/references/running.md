@@ -39,9 +39,26 @@ Every command has `--help`; trust `--help` over memory when flags differ.
   number; one image per tagged version. Check with `pocket-coffea --version true` (the flag needs a value).
 - The condor/dask executors start their workers in the run option `worker-image` (default `...:lxplus-el9-latest`).
   Set it to the image you submit from, so the workers run the same code.
-- Framework development: inside the image, `python -m venv --system-site-packages myenv`, `pip install -e .` of
-  your clone; activate the venv again (and set `PYTHONPATH` if needed) every time you enter the image.
-  See `docs/installation.md`.
+- Test local changes to the framework without a venv: inside the image, point `PYTHONPATH` to your PocketCoffea
+  clone, so Python imports the clone instead of the installed package:
+
+  ```bash
+  export PYTHONPATH=/afs/cern.ch/work/<u>/<user>/PocketCoffea      # the clone root, on AFS for condor jobs
+  python -c 'import pocket_coffea; print(pocket_coffea.__file__)' # must print the clone path
+  ```
+
+  For `condor@lxplus` jobs, add the same export to the run options, so each job imports the clone too:
+
+  ```yaml
+  custom-setup-commands:
+    - export PYTHONPATH=/afs/cern.ch/work/<u>/<user>/PocketCoffea:$PYTHONPATH
+  ```
+
+  Keep the submit-side `PYTHONPATH` to the clone path only: the executor builds the job's runner path as
+  `$PYTHONPATH/pocket_coffea/scripts/runner.py`. The CLI entry points (`pocket-coffea`, `runner`) still come from
+  the image, but they import `pocket_coffea` from `PYTHONPATH`, so a new CLI option in the clone works; a new
+  console script in `pyproject.toml` needs `python -m pocket_coffea.scripts.<module>` instead.
+
 - Grid proxy: by default every `pocket-coffea run` asks for a valid VOMS proxy and stops with
   "VOMS proxy expirend or non-existing" (sic) without one: `voms-proxy-init -voms cms -rfc --valid 168:0`.
   Inputs that need no grid authentication (CMS Open Data on `eospublic`, local files): put

@@ -171,7 +171,8 @@ class MyCalibrator(Calibrator):
 Inside a PocketCoffea clone, read its `CLAUDE.md` first: it has internal notes on manual-job executors, metadata resolution, hadd checks,
 datacard rateParam handling and shape manipulation helpers.
 
-- Install for development: `pip install -e .[dev,test,docs]`. Pre-commit runs black, flake8, isort, pyupgrade, mypy,
+- Develop inside the PocketCoffea image with `export PYTHONPATH=<clone root>` (no venv; see `references/running.md`
+  section 1), or in your own environment with `pip install -e .[dev,test,docs]`. Pre-commit runs black, flake8, isort, pyupgrade, mypy,
   codespell; a local `disallow-caps` hook rejects wrong capitalization of names such as NumPy, GitHub and pytest
   (the exact list is in `.pre-commit-config.yaml`).
 - New CLI command: implement a `click` command in `pocket_coffea/scripts/`, register it in `pocket_coffea/__main__.py`

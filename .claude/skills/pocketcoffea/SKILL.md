@@ -120,6 +120,7 @@ pocket-coffea run --cfg config.py -o out_test --test -lc 1      # iterative, 2 f
 pocket-coffea print-parameters --cfg config.py                  # merged OmegaConf parameter tree
 python -c 'from coffea.util import load; o = load("out_test/output_all.coffea"); print(o["cutflow"])'
 pytest tests/test_categorization.py -x                          # framework unit tests (no grid proxy)
+export PYTHONPATH=<PocketCoffea clone>                          # in the image: use the clone, no venv needed
 ```
 
 Run inside the PocketCoffea image, preferably `.../pocketcoffea:lxplus-el9-latest` (command and flavours in
