@@ -543,11 +543,13 @@ to the worker. To bridge that gap, the manual-job executor writes
 `--custom-run-options inner_run_options.yaml` to the inner call.
 
 The YAML is whitelist-filtered to a small set of *Coffea-Runner-side* keys —
-the ones the inner `Runner` actually consumes:
+the ones the inner `Runner` and the inner local executor actually consume:
 
 - `skip-bad-files`
 - `tree-reduction`
 - `xrootd-timeout`
+- `ignore-grid-certificate` (set it to `true` for inputs that need no grid proxy, e.g. CMS Open Data on
+  `eospublic`; then no proxy is required on the submitter nor inside the jobs)
 
 Outer-only keys (`cores-per-worker`, `mem-per-worker`, `worker-image`, `queue`,
 `scaleout`, `max-events-per-job`, ...) are intentionally **not** propagated:

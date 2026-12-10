@@ -15,13 +15,17 @@ from math import ceil
 
 # Run-options consumed by the *inner* `pocket-coffea run` invocation that runs
 # inside each condor job. These are the keys that Coffea's `Runner` reads at
-# chunk-processing time. Everything else in `run_options` is outer-only
+# chunk-processing time, plus `ignore-grid-certificate`, which the inner local
+# executor reads in `setup_proxyfile()`: without it a job with no proxy fails even
+# when the outer run was started with `ignore-grid-certificate: true` (e.g. CMS Open
+# Data on eospublic, which needs no grid authentication). Everything else in `run_options` is outer-only
 # (HTCondor scheduling, job sizing, orchestration) and intentionally NOT
 # propagated through the wrapper.
 INNER_RUN_OPTIONS_WHITELIST = (
     "skip-bad-files",
     "tree-reduction",
     "xrootd-timeout",
+    "ignore-grid-certificate",
 )
 INNER_RUN_OPTIONS_FILENAME = "inner_run_options.yaml"
 # One unloaded configurator (empty fileset) shared by all the jobs of a jobs dir;
