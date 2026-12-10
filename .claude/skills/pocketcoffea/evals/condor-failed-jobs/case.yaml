@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: condor-failed-jobs
+expected_outcome: |
+  answer.md recreates only the failed jobs with pocket-coffea check-jobs --recreate and --blocklist-sites
+  T2_US_Wisconsin (or --use-redirector), optionally raising xrootd-timeout, babysits with --resubmit, notes that
+  the default jobs dir is on EOS, which lxplus condor normally refuses, and recommends jobs-dir on AFS, merges the raw job outputs once with merge-outputs -jc into
+  output_merged.coffea and plots it with make-plots -inp; it never uses pocket-coffea run --recreate-jobs.
