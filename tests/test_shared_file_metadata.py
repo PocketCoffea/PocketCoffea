@@ -1,4 +1,4 @@
-"""Two datasets that share a file must keep their own metadata (coffea 0.7 bug)."""
+"""Two datasets that share a file must keep their own metadata (bug in coffea < 0.7.32)."""
 import numpy as np
 import uproot
 from coffea import processor

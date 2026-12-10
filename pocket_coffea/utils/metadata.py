@@ -54,10 +54,16 @@ def to_bool(value, default=False):
 def resolve_chunk_metadata(events_metadata, filesets):
     """Return the chunk metadata with the dataset-level keys taken from ``filesets``.
 
-    coffea 0.7 caches file metadata by ``(filename, treename)`` only: when two
+    coffea < 0.7.32 caches file metadata by ``(filename, treename)`` only: when two
     datasets share a file (e.g. 2024 MC reused for 2025/2026) every chunk of that
     file gets the user metadata (year, xsec, ...) of only one of the datasets.
     The ``dataset`` key is still correct, so look the metadata up from it.
+
+    coffea 0.7.32 fixes this (scikit-hep/coffea#1675): the cache key includes the
+    dataset, so with it this function returns the same values as
+    ``events.metadata``. Keep it as a guard against silently wrong year/xsec in
+    environments with an older coffea, and because ``self.events_metadata`` is
+    part of the processor API used by subclasses.
     """
     meta = dict(events_metadata)
     ds = filesets.get(meta["dataset"])
