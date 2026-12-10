@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: ttbar-dilepton-config
+expected_outcome: |
+  A config.py builds a Configurator with triggers in skim (get_HLTsel or equivalent with HLT_triggers params), dilepton preselection, categories for ee/emu/mumu x 1b/2b, weights with variations, shape variations using calibrator names (jet_calibration, met_type1_calibration, electron_scale_and_smearing), cloudpickle registration, and a workflow.py subclassing BaseProcessorABC that defines the collections used.
