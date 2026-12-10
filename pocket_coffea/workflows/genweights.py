@@ -37,6 +37,7 @@ class genWeightsProcessor(BaseProcessorABC):
 
     def process(self, events: ak.Array):
         self.events = events
+        # Guard for coffea < 0.7.32 (see resolve_chunk_metadata)
         self.events_metadata = resolve_chunk_metadata(events.metadata, self.cfg.filesets)
 
         self.load_metadata()

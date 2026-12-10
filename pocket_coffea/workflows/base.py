@@ -823,8 +823,9 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         '''
         self.start_time = time.perf_counter()
         self.events = events
-        # Dataset-level metadata from the config fileset: coffea 0.7 mixes it up
-        # when two datasets share a file (see resolve_chunk_metadata)
+        # Dataset-level metadata from the config fileset: coffea < 0.7.32 mixes it up
+        # when two datasets share a file. Fixed in coffea 0.7.32; kept as a guard
+        # for older coffea (see resolve_chunk_metadata)
         self.events_metadata = resolve_chunk_metadata(events.metadata, self.cfg.filesets)
         # Define the accumulator instance for this chunk
         self.output = copy.deepcopy(self.output_format)

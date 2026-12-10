@@ -1,4 +1,4 @@
-"""Two datasets that share a file must keep their own metadata (coffea 0.7 bug)."""
+"""Two datasets that share a file must keep their own metadata (bug in coffea < 0.7.32)."""
 import numpy as np
 import uproot
 from coffea import processor
@@ -37,6 +37,7 @@ def test_shared_file_keeps_dataset_metadata(tmp_path):
 
     assert out["TTbar_2024"]["fixed"] == {"2024"}
     assert out["TTbar_2025"]["fixed"] == {"2025"}
-    # The coffea bug itself: both datasets see the same raw year.
-    # Remove this assert if a future coffea fixes it.
-    assert out["TTbar_2024"]["raw"] == out["TTbar_2025"]["raw"]
+    # coffea >= 0.7.32 keys the metadata cache by dataset too (scikit-hep/coffea#1675),
+    # so the raw events.metadata is already correct for each dataset.
+    assert out["TTbar_2024"]["raw"] == {"2024"}
+    assert out["TTbar_2025"]["raw"] == {"2025"}
