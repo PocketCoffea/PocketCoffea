@@ -1,13 +1,12 @@
 """Split of one MC sample between the years that use the same MC files (parameter `mc_split`).
 Synthetic events, no network. Also runs as a script: python tests/test_mc_split.py"""
-from types import SimpleNamespace
-
 import awkward as ak
 import numpy as np
 from omegaconf import OmegaConf
 
-from pocket_coffea.lib.mc_split import event_uniform, mc_split_mask
-from pocket_coffea.workflows.base import BaseProcessorABC
+from pocket_coffea.lib.cut_functions import mcSplit
+from pocket_coffea.lib.mc_split import event_uniform, mc_split_fraction, mc_split_mask
+from pocket_coffea.lib.weights.common.common import mc_split
 
 N = 200_000
 YEARS = ["2025", "2026"]
@@ -63,76 +62,54 @@ def test_mc_split_mask():
         raise AssertionError("a year in two groups must raise")
 
 
-class _Processor(BaseProcessorABC):
-    '''The base process() up to the skim, without a Configurator.'''
-
-    def __init__(self, params, year, isMC=True, isSkim=False):
-        self.params, self._meta = params, (year, isMC, isSkim)
-        self.cfg = SimpleNamespace(save_skimmed_files=None)
-        self.workflow_options = {}
-        self.output_format = {"sum_genweights": {}, "sum_signOf_genweights": {},
-                              "cutflow": {"initial": {}}, "processing_time": {}}
-
-    def load_metadata(self):
-        self._dataset = "ds"
-        self._year, self._isMC, self._isSkim = self._meta
-
-    def skim_events(self):
-        self.has_events = False  # stop after the normalization counters
-
-    def apply_object_preselection(self, variation):
-        pass
-
-    def count_objects(self, variation):
-        pass
+def test_mc_split_fraction():
+    params = make_params([["2022", "2023"], YEARS + ["2027"]])
+    tot = sum(LUMI[y] for y in YEARS + ["2027"])
+    for y in YEARS + ["2027"]:
+        assert np.isclose(mc_split_fraction(y, params), LUMI[y] / tot)
+    assert np.isclose(sum(mc_split_fraction(y, params) for y in YEARS + ["2027"]), 1.0)
+    assert mc_split_fraction("2024", params) == 1.0
+    assert mc_split_fraction("2025", OmegaConf.create({})) == 1.0
 
 
-def test_processor_normalization():
+def test_mc_split_cut():
     events = make_events()
-    events["skimRescaleGenWeight"] = np.ones(N)
     params = make_params([YEARS])
-    sumw = ak.sum(events.genWeight)
-    kept, sumw_years = [], 0.0
-    for year in YEARS:
-        proc = _Processor(params, year)
-        out = proc.process(events)
-        mask = mc_split_mask(events, year, params)
-        assert len(proc.events) == np.sum(mask)
-        # normalization counters: the ones of the kept events
-        assert out["sum_genweights"]["ds"] == ak.sum(events.genWeight[mask])
-        assert out["sum_signOf_genweights"]["ds"] == ak.sum(np.sign(events.genWeight[mask]))
-        assert out["cutflow"]["initial"]["ds"] == N  # events read from the file
-        kept.append(set(zip(proc.events.event.tolist(), proc.events.luminosityBlock.tolist())))
-        sumw_years += out["sum_genweights"]["ds"]
-    assert not set.intersection(*kept)
-    assert set.union(*kept) == set(zip(events.event.tolist(), events.luminosityBlock.tolist()))
-    assert np.isclose(sumw_years, sumw)
+    kw = dict(processor_params=params, sample="s")
+    for y in YEARS:
+        m = mcSplit.get_mask(events, year=y, isMC=True, **kw)
+        assert np.array_equal(m, mc_split_mask(events, y, params))
+    # data, a year in no group, no mc_split: all the events pass
+    assert np.all(mcSplit.get_mask(events, year="2025", isMC=False, **kw))
+    assert np.all(mcSplit.get_mask(events, year="2024", isMC=True, **kw))
+    assert np.all(mcSplit.get_mask(events, processor_params=make_params([]), sample="s",
+                                   year="2025", isMC=True))
 
-    # no change: data, a year in no group, no mc_split
-    for proc in [_Processor(params, "2025", isMC=False), _Processor(params, "2024"),
-                 _Processor(make_params([]), "2025")]:
-        out = proc.process(events)
-        assert len(proc.events) == N
-        if proc._isMC:
-            assert out["sum_genweights"]["ds"] == sumw
 
-    # skim made with the same split: all the events are of this year, no change
-    mask = mc_split_mask(events, "2025", params)
-    proc = _Processor(params, "2025", isSkim=True)
-    out = proc.process(events[mask])
-    assert len(proc.events) == np.sum(mask)
-    assert out["sum_genweights"]["ds"] == ak.sum(events.genWeight[mask])
-    # skim made without the split: the normalization from the skim metadata would be wrong
-    try:
-        _Processor(params, "2025", isSkim=True).process(events)
-    except Exception as e:
-        assert "mc_split" in str(e)
-    else:
-        raise AssertionError("mc_split on a skim with events of the other years must raise")
+def test_mc_split_normalization():
+    '''Cut + weight: the yield of each year is xsec * lumi(year) on average, as without the split.'''
+    events = make_events()
+    params = make_params([YEARS])
+    sumw = ak.sum(events.genWeight)  # calculated before the skim, on all the events
+    metadata = {"year": None}
+    kept = []
+    for y in YEARS:
+        metadata["year"] = y
+        m = mcSplit.get_mask(events, processor_params=params, year=y, sample="s", isMC=True)
+        w = mc_split._function(params, metadata, events[m], None, None)
+        assert np.allclose(w, 1 / mc_split_fraction(y, params))
+        norm = ak.sum(events.genWeight[m] * w) / sumw
+        assert abs(norm - 1) < 0.02, (y, norm)
+        kept.append(m)
+    assert np.all(np.sum(kept, axis=0) == 1)  # disjoint and complete
+    metadata["year"] = "2024"
+    assert np.all(mc_split._function(params, metadata, events, None, None) == 1)
 
 
 if __name__ == "__main__":
     test_event_uniform()
     test_mc_split_mask()
-    test_processor_normalization()
+    test_mc_split_fraction()
+    test_mc_split_cut()
+    test_mc_split_normalization()
     print("all ok")

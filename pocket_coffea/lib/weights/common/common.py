@@ -1,6 +1,7 @@
 from ..weights import WeightWrapper, WeightLambda, WeightData, WeightDataMultiVariation
 import numpy as np
 import awkward as ak
+from pocket_coffea.lib.mc_split import mc_split_fraction
 
 from pocket_coffea.lib.scale_factors import (
     sf_ele_reco,
@@ -45,6 +46,16 @@ lumi = WeightLambda.wrap_func(
     has_variations=False
     )
 
+
+# MC sample shared by more years (parameter `mc_split`): use it together with the `mcSplit` skim cut.
+# The sum of the genweights is calculated on all the events of the files, the cut keeps only the
+# fraction f(year) of them: the weight 1/f gives back the normalization xsec * lumi(year).
+mc_split = WeightLambda.wrap_func(
+    name="mc_split",
+    function=lambda params, metadata, events, size, shape_variations:
+        np.ones(len(events)) / mc_split_fraction(metadata["year"], params),
+    has_variations=False
+    )
 
 XS = WeightLambda.wrap_func(
     name = "XS",
@@ -340,6 +351,7 @@ common_weights = [
     genWeight,
     signOfGenWeight,
     lumi,
+    mc_split,
     XS,
     pileup,
     SF_ele_reco,
