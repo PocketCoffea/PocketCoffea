@@ -44,6 +44,73 @@ Other optional arguments are:
 - `--density`: Set density parameter to have a normalized plot
 - `--verbose`: Tells how much printing is done. 0 - for minimal, 2- for a lot (useful for debugging).
 
+## Low-memory plotting with the split output format
+
+A standard `.coffea` output is one cloudpickle blob. To read one histogram, `coffea.util.load`
+must load *all* the histograms into memory. For a large analysis (many variables × categories ×
+systematic variations) this can use many GB of RAM, even if you plot only a few variables.
+
+The **split** output format keeps each variable in a separate member of a zip container, so
+`make-plots` loads **one variable at a time** and never holds the full output in memory.
+The file keeps the `.coffea` extension:
+
+```
+output_all.coffea          # a zip file
+|-- format.json            # index: format version, variables, columns, categories
+|-- metadata               # all the keys except 'variables'/'columns'
+|                          #   (datasets_metadata, cutflow, sumw, sum_genweights, ...)
+|-- variables/<var>        # {sample: {dataset: hist.Hist}} for one variable
+`-- columns/<sample>       # optional, the exported columns of one sample
+```
+
+PocketCoffea finds the format automatically from the first bytes of the file. You do not
+need a flag to read a split file: `make-plots`, `split-output`, `convert-output` and
+`pocket_coffea.utils.load_output.load_output` accept the two formats.
+
+### Make a split output
+
+- **When you merge the job outputs** (recommended). Add `--split` (or `--output-format split`)
+  to `merge-outputs`:
+  ```bash
+  merge-outputs -jc <jobs-folder> -o output_all.coffea --split
+  ```
+  The postprocessing (rescale of the histograms by `sum_genweights` and the datasets metadata)
+  runs **before** the file is written, as with the monolithic format. The content is the same,
+  only the file layout is different.
+
+- **From an output that you have already merged**. Use `convert-output`:
+  ```bash
+  # monolithic -> split
+  pocket-coffea convert-output output_all_split.coffea -i output_all.coffea
+  # split -> monolithic (for tools that need the classic format)
+  pocket-coffea convert-output output_all_mono.coffea -i output_all_split.coffea --to monolithic
+  ```
+  Options: `--to split|monolithic` (default `split`), `--compression lz4|none` (default `lz4`),
+  `-f` to overwrite the output file. With more than one `-i` input (or a glob pattern),
+  `convert-output` adds the inputs together before it writes. It does **not** run the
+  postprocessing, so use it only on outputs that are already postprocessed (merged outputs),
+  never on raw `output_job_*.coffea` files.
+
+- **When you split an output by year or by category**. `split-output` accepts
+  `--output-format split`:
+  ```bash
+  pocket-coffea split-output output_all.coffea -b year --output-format split
+  ```
+
+### Plot a split output
+
+Use `make-plots` as usual. If **all** the input files are in the split format, `make-plots` reads
+only the index and the metadata at the start, and then loads each variable from disk when it
+plots it. With more than one split input, it adds together each variable over the files when it
+reads it. If one or more inputs are monolithic, `make-plots` loads all the inputs into memory as
+before (it adds the files one by one, so it does not keep a copy of each file).
+
+:::{warning}
+Do not give a split file as an input to `merge-outputs`: `merge-outputs` reads only the monolithic
+format. Do not merge already merged outputs again in any case, because the histograms are then
+rescaled two times. Merge the raw `output_job_*.coffea` files in one `merge-outputs` call.
+:::
+
 ## Plotting parameters
 
 The parameters of the default plotting style can be overwritten with a

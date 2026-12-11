@@ -523,6 +523,9 @@ This is currently implemented for the manual-job executors (`condor@lxplus`,
 - After `condor_submit`, you can monitor the run with `condor_q` and the per-job flag
   files. To collect outputs, use `pocket-coffea merge-outputs output/output_job_*.coffea`
   (the wrapper script names outputs `output_job_{i}.coffea` per job).
+  For large outputs, add `--split` to write the merged file in the split format, so that
+  `make-plots` loads one variable at a time. See
+  [Low-memory plotting with the split output format](./plots.md#low-memory-plotting-with-the-split-output-format).
 - lxplus manual jobs write both HTCondor stdout and stderr to `logs/job_<cluster>.<proc>.out`;
   check-jobs and XRootD recovery inspect only these `.out` files.
 - Each job is fully self-contained: it ships its pickled `Configurator`, its X509
