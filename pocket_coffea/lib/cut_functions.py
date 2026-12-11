@@ -1,6 +1,12 @@
 import awkward as ak
 from .cut_definition import Cut
-from .triggers import get_trigger_mask_byprimarydataset,  apply_trigger_mask, remove_trigger_prefix
+from .triggers import (
+    get_trigger_mask_byprimarydataset,
+    apply_trigger_mask,
+    remove_trigger_prefix,
+    get_trigger_object_ids,
+    get_trigger_object_matching_mask,
+)
 import correctionlib
 from pocket_coffea.lib.correction_cache import load_correction_set
 import numpy as np
@@ -124,6 +130,82 @@ def get_L1sel_custom(trigger_list, invert=False):
             invert=params["invert"],
             trigger_type="L1")
     )
+
+###########################
+## Trigger object matching
+
+def get_trigger_object_matching(
+    collection="JetGood",
+    trigger_object_id=None,
+    dr_max=0.5,
+    min_matched="all",
+    trigger_collection="TrigObj",
+    name=None,
+):
+    '''Build the `Cut` requiring the objects of `collection` to be matched, within
+    `dr_max`, to the trigger objects.
+
+    The matching is done by `pocket_coffea.lib.triggers.get_trigger_object_matching_mask`:
+    each object of `collection` is matched if at least one trigger object of the
+    requested type lies within `dr_max`; the event passes if all the objects are
+    matched (`min_matched="all"`) or if at least `min_matched` of them are.
+
+    Example: "a trigger-object matching is performed using all the selected jets
+    in the event with a deltaR(trigger obj., jet) < 0.5" is::
+
+        get_trigger_object_matching(collection="JetGood", trigger_object_id="Jet", dr_max=0.5)
+
+    while requiring at least 4 jets matched to a jet trigger object is::
+
+        get_trigger_object_matching(collection="JetGood", trigger_object_id="Jet", dr_max=0.5, min_matched=4)
+
+    :param collection: offline collection whose objects are matched (default `JetGood`).
+    :param trigger_object_id: type of the trigger objects to match to: a name of
+        `pocket_coffea.lib.triggers.TRIGGER_OBJECT_IDS` (e.g. `"Jet"`), a `TrigObj.id`
+        value (e.g. `1`), or a list of them. These ids are the same in all the NanoAOD
+        versions. If None (default) the objects can be matched to any trigger object,
+        e.g. a jet to a muon or HT trigger object.
+    :param dr_max: maximum deltaR between an object and a trigger object.
+    :param min_matched: `"all"` (default) requires every object of `collection` to be
+        matched, so events with no objects pass: apply the cut after a selection on the
+        number of objects. An integer N requires at least N matched objects.
+    :param trigger_collection: collection of trigger objects (default `TrigObj`). The
+        matching does not use `TrigObj.filterBits`, whose meaning depends on the NanoAOD
+        version: to match only to the objects of a given filter, build that collection
+        in the workflow and pass its name here.
+    :param name: name of the cut (default derived from the other arguments).
+    '''
+    ids = get_trigger_object_ids(trigger_object_id)
+    if min_matched != "all" and (
+        isinstance(min_matched, bool) or not isinstance(min_matched, int) or min_matched < 0
+    ):
+        raise ValueError(f"`min_matched` must be `all` or a non-negative integer, got `{min_matched}`")
+    if name is None:
+        name = f"trigger_object_matching_{collection}_dr{dr_max}"
+        if ids is not None:
+            name += "_id" + "_".join(str(i) for i in ids)
+        if min_matched != "all":
+            name += f"_min{min_matched}"
+
+    return Cut(
+        name=name,
+        params={
+            "collection": collection,
+            "trigger_object_id": ids,
+            "dr_max": dr_max,
+            "min_matched": min_matched,
+            "trigger_collection": trigger_collection,
+        },
+        function=lambda events, params, **kwargs: get_trigger_object_matching_mask(
+            events,
+            collection=params["collection"],
+            dr_max=params["dr_max"],
+            trigger_object_id=params["trigger_object_id"],
+            min_matched=params["min_matched"],
+            trigger_collection=params["trigger_collection"],
+        ),
+    )
+
 
 ###########################
 ## Implementation of JetVetoMaps 
