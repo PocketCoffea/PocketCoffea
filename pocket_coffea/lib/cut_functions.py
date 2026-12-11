@@ -5,6 +5,7 @@ import correctionlib
 from pocket_coffea.lib.correction_cache import load_correction_set
 import numpy as np
 from coffea.lumi_tools import LumiMask
+from .mc_split import mc_split_mask
 
 
 
@@ -208,6 +209,27 @@ goldenJson = Cut(
     name="golden_json_lumi",
     params={},
     function=apply_golden_json
+    )
+
+###########################
+# Split of one MC sample between the years that use the same MC files
+
+def apply_mc_split(events, params, year, processor_params, sample, isMC, **kwargs):
+    '''Keep only the MC events that belong to `year` (parameter `mc_split`, see
+    `pocket_coffea.lib.mc_split`). Data, and MC of years in no group: all the events pass.
+    Use it together with the `mc_split` weight (1 / fraction of the year), because the sum
+    of the genweights is calculated before the skim, on all the events.'''
+    if not isMC:
+        return np.ones(len(events), dtype=bool)
+    mask = mc_split_mask(events, year, processor_params)
+    if mask is None:
+        return np.ones(len(events), dtype=bool)
+    return mask
+
+mcSplit = Cut(
+    name="mc_split",
+    params={},
+    function=apply_mc_split
     )
 
 ###########################
