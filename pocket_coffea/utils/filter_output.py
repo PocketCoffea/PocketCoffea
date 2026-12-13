@@ -135,10 +135,10 @@ def compare_dict_types(d1, d2, path=""):
 
         # Recursively check if the value is a dictionary
         if isinstance(d1[key], dict) and isinstance(d2[key], dict):
-            type_mismatch_found = compare_dict_types(d1[key], d2[key], current_path)
+            type_mismatch_found |= compare_dict_types(d1[key], d2[key], current_path)
         # Recursively check if the value is a list or tuple
         elif isinstance(d1[key], (list, tuple)) and isinstance(d2[key], (list, tuple)):
             for i, (item1, item2) in enumerate(zip(d1[key], d2[key])):
                 item_path = f"{current_path}[{i}]"
-                type_mismatch_found = compare_dict_types({item_path: item1}, {item_path: item2})
+                type_mismatch_found |= compare_dict_types({item_path: item1}, {item_path: item2})
     return type_mismatch_found
