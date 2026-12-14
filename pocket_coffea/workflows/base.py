@@ -708,6 +708,19 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                     self.output["processing_metadata"][f"throughput_per_chunk_{k}"][
                         self._sample][self._dataset] = hepc.hist_obj
 
+    def process_empty_chunk(self):
+        '''Return the output of a chunk with 0 events without reading any branch.
+        The dataset keys are filled with zeros, as for a chunk with no events
+        after the skim, so that the outputs merge in the same way.'''
+        if self._isMC:
+            self.output['sum_genweights'][self._dataset] = 0.
+            self.output['sum_signOf_genweights'][self._dataset] = 0.
+        self.nEvents_after_skim = 0
+        self.has_events = False
+        self.output['cutflow']['skim'][self._dataset] = 0
+        self.save_processing_time()
+        return self.output
+
     def save_processing_time(self):
         self.stop_time = time.perf_counter()
         self.output["processing_time"][self._dataset] = self.stop_time - self.start_time
@@ -839,6 +852,11 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
 
         self.nEvents_initial = self.nevents
         self.output['cutflow']['initial'][self._dataset] = self.nEvents_initial
+        if self.nEvents_initial == 0:
+            # Empty chunk, e.g. a NanoAOD file whose Events tree has 0 entries.
+            # Such trees can have only a few branches (no genWeight, PV, ...),
+            # so any further access would fail. There is nothing to process.
+            return self.process_empty_chunk()
         if self._isMC:
             # This is computed before any preselection
             if not self._isSkim:
