@@ -119,6 +119,13 @@ def jet_selection(events, jet_type, params, year, leptons_collection="", jet_tag
     ``pt_cut_HE`` / ``pt_cut_HF`` reject the low-pt forward jets (year-dependent pt threshold
     and |eta| regions), ``raw_factor_cut`` rejects the jets with an anomalous JEC
     (rawFactor > ``max_raw_factor``).
+
+    With ``jet_veto_map`` in the object preselection of an AK4 collection, the jets inside
+    the vetoed regions of the jet veto map are rejected (per-jet veto, see
+    :func:`jet_veto_map_mask`) instead of vetoing the whole event: ``jet_veto_map: True``
+    uses the default JME jet selection, a mapping overrides the arguments of
+    :func:`jet_veto_map_mask` (``pt_field``, ``min_pt``, ``max_abs_eta``,
+    ``max_em_fraction``).
     """
     jets = events[jet_type]
     cuts = params.object_preselection[jet_type]
@@ -138,6 +145,14 @@ def jet_selection(events, jet_type, params, year, leptons_collection="", jet_tag
         # the jets mitigations are for the AK4 jets only
         mask_presel = mask_presel & jet_mitigations_mask(
             jets, OmegaConf.select(params, "jets_calibration.jets_mitigation"), year
+        )
+    veto_cfg = cuts.get("jet_veto_map", None)
+    if veto_cfg:
+        if jet_type == "FatJet":
+            raise NotImplementedError("The per-jet jet veto map is implemented for the AK4 jets only.")
+        veto_kwargs = {} if veto_cfg is True else dict(veto_cfg)
+        mask_presel = mask_presel & jet_veto_map_mask(
+            events, year, params, jet_collection=jet_type, **veto_kwargs
         )
     # Lepton cleaning
     # Only jets that are more distant than dr to ALL leptons are tagged as good jets
@@ -207,6 +222,53 @@ def jet_selection(events, jet_type, params, year, leptons_collection="", jet_tag
             jets["btagCC"] = jets[CC]
 
     return jets[mask_good_jets], mask_good_jets
+
+def jet_veto_map_mask(
+    events,
+    year,
+    params,
+    jet_collection="Jet",
+    pt_field="pt",
+    min_pt=15.0,
+    max_abs_eta=5.19,
+    max_em_fraction=0.9,
+):
+    """Per-jet jet veto map mask: False for the jets that would veto the event.
+
+    A jet vetoes the event (https://cms-jme-jerc.docs.cern.ch/recommendations/jet-veto-maps/)
+    if it passes the minimal JME selection (tightLepVeto ID, ``pt_field`` pt > ``min_pt``,
+    |eta| < ``max_abs_eta``, EM fraction neEmEF + chEmEF < ``max_em_fraction``) and lies
+    in a vetoed region of the map ``params.jet_scale_factors.vetomaps[year]``. All the other
+    jets (also the ones not passing the minimal selection) are True.
+
+    The event veto (:func:`pocket_coffea.lib.cut_functions.get_JetVetoMap_Mask`) is
+    ``ak.all(jet_veto_map_mask(...), axis=1)``; with the per-jet mask the analysis can
+    instead drop only the vetoed jets (e.g. ``jet_veto_map`` in the object preselection
+    of :func:`jet_selection`) and store both flags.
+
+    The jet ID is computed as for the AK4PFPuppi jets (``Jet`` jet type) on the
+    ``jet_collection`` jets, so that a calibrated copy of the jets can be used.
+    """
+    jets = events[jet_collection]
+    jet_id = compute_jetId(events, "Jet", params, year, jet_collection=jet_collection)
+    considered = (
+        (jet_id >= 6)  # tightLepVeto
+        & (np.abs(jets.eta) < max_abs_eta)
+        & (jets[pt_field] > min_pt)
+        & ((jets.neEmEF + jets.chEmEF) < max_em_fraction)
+    )
+    vetomap = params.jet_scale_factors.vetomaps[year]
+    corr = load_correction_set(vetomap["file"])[vetomap["name"]]
+    flat = ak.flatten(jets)
+    # eta and phi inside the map binning (no overflow bins); the jets outside the
+    # |eta| range of the map are not considered anyway
+    eta = np.clip(ak.to_numpy(flat.eta), -5.19, 5.19)
+    phi = np.clip(ak.to_numpy(flat.phi), -3.14159, 3.14159)
+    in_vetoed_region = ak.unflatten(
+        corr.evaluate("jetvetomap", eta, phi) > 0, ak.num(jets)
+    )
+    return ~(considered & in_vetoed_region)
+
 
 def compute_jetId(events, jet_type, params, year, jet_collection=None):
     """

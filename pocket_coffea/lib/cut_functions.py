@@ -211,7 +211,7 @@ def get_trigger_object_matching(
 ## Implementation of JetVetoMaps 
 ## (Mandatory for Run 3, see https://cms-jme-jerc.docs.cern.ch/recommendations/jet-veto-maps/)
 
-def get_JetVetoMap(name="JetVetoMaps", jet_collection="Jet", min_pt=15., max_abs_eta=5.19, max_em_fraction=0.9):
+def get_JetVetoMap(name="JetVetoMaps", jet_collection="Jet", min_pt=15., max_abs_eta=5.19, max_em_fraction=0.9, pt_field="pt"):
     """Event veto with the jet veto map.
 
     ``jet_collection`` names the jets the map is evaluated on. JERC asks for the map to be
@@ -219,38 +219,33 @@ def get_JetVetoMap(name="JetVetoMaps", jet_collection="Jet", min_pt=15., max_abs
     before or after nominal JEC?"); use it as a preselection (after the calibrators) with the
     calibrated standard AK4 collection to follow that. Minimal jet selection: https://cms-jme-jerc.docs.cern.ch/recommendations/jet-veto-maps/. The defaults reproduce the
     previous behaviour (``Jet``, pT > 15 GeV, |eta| < 5.19, EM fraction < 0.9, tightLepVeto ID).
+    ``pt_field`` is the pt field of the jets the ``min_pt`` cut is applied on.
+
+    For a per-jet veto (drop only the vetoed jets instead of the event) use
+    :func:`pocket_coffea.lib.jets.jet_veto_map_mask`, or ``jet_veto_map`` in the object
+    preselection of :func:`pocket_coffea.lib.jets.jet_selection`.
     """
     return Cut(
-        name=name, params={"jet_collection": jet_collection, "min_pt": min_pt, "max_abs_eta": max_abs_eta, "max_em_fraction": max_em_fraction}, function=get_JetVetoMap_Mask
+        name=name, params={"jet_collection": jet_collection, "min_pt": min_pt, "max_abs_eta": max_abs_eta, "max_em_fraction": max_em_fraction, "pt_field": pt_field}, function=get_JetVetoMap_Mask
     )
        
 def get_JetVetoMap_Mask(events, params, year, processor_params, sample, isMC, **kwargs):
     # Import here to prevent circular import configurator -> cuts -> cut_functions -> jets -> utils -> configurator
-    from .jets import compute_jetId
+    from .jets import jet_veto_map_mask
     # For nanoV15 no jetId key in Nano anymore. 
     # For nanoV12 (i.e. 22/23), jet Id is also buggy, should therefore be rederived
-    # in the following, if nano_version not explicitly specified in params, v9 is assumed for Run2UL, v12 for 22/23 and v15 for 2024
-    collection = params.get("jet_collection", "Jet")
-    jets = ak.with_field(events[collection], compute_jetId(events, "Jet", processor_params, year,
-                         jet_collection=collection), "jetId_corrected")
-    mask_for_VetoMap = (
-        (jets["jetId_corrected"]>=6) # Must fulfill tightLepVeto
-        & (abs(jets.eta) < params.get("max_abs_eta", 5.19)) # HCal acceptance
-        & (jets.pt > params.get("min_pt", 15.)) # Minimum pT
-        & ((jets["neEmEF"]+jets["chEmEF"]) < params.get("max_em_fraction", 0.9)) # ECal fraction
+    # (in jet_veto_map_mask): if nano_version not explicitly specified in params, v9 is assumed for Run2UL, v12 for 22/23 and v15 for 2024
+    jet_mask = jet_veto_map_mask(
+        events,
+        year,
+        processor_params,
+        jet_collection=params.get("jet_collection", "Jet"),
+        pt_field=params.get("pt_field", "pt"),
+        min_pt=params.get("min_pt", 15.),
+        max_abs_eta=params.get("max_abs_eta", 5.19),
+        max_em_fraction=params.get("max_em_fraction", 0.9),
     )
-    jets = jets[mask_for_VetoMap]
-    cset = load_correction_set(
-        processor_params.jet_scale_factors.vetomaps[year]["file"]
-    )
-    corr = cset[processor_params.jet_scale_factors.vetomaps[year]["name"]]
-    etaFlat, phiFlat, etaCounts = ak.flatten(jets.eta), ak.flatten(jets.phi), ak.num(jets.eta)
-    phiFlat = np.clip(phiFlat, -3.14159, 3.14159) # Needed since no overflow included in phi binning
-    weight = ak.unflatten(
-        corr.evaluate("jetvetomap", etaFlat, phiFlat),
-        counts=etaCounts,
-    )
-    eventMask = ak.sum(weight, axis=-1)==0 # if at least one jet is vetoed, reject it event
+    eventMask = ak.all(jet_mask, axis=1) # if at least one jet is vetoed, reject the event
     return ak.where(ak.is_none(eventMask), False, eventMask)
 
 
