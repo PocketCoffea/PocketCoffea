@@ -146,10 +146,11 @@ plotting_style:
         ref: TTToHadronic
 ```
 
-In this example the `ttbar` sample would be used as a reference when
-making ratios, and all Ref/Others will be added in the ratio panel.
-If this config is ommitted, the ratios are not drawn (an empty ratio panel
-will be drawn, unless the `--no-ratio` option is explicitely provided).
+In this example the `TTToHadronic` sample is used as the reference when
+making ratios: each other sample is divided by it, and the ratios
+(Others / Ref) are drawn in the ratio panel.
+If this config is omitted, no ratio is drawn and the plot has no ratio panel,
+as with the `--no-ratio` option.
 
 
 ## Default color scheme

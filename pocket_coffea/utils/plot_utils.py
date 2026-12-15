@@ -1460,7 +1460,9 @@ class Shape:
             self.format_figure(cat, ratio=ratio, ref=ref)
         else:
             self.format_figure(cat, ratio=False)
-            self.rax.remove()
+            if ratio:
+                # no compare.ref: the ratio axes created by define_figure stay empty
+                self.rax.remove()
 
 
     def plot_comparison_all(self, ratio=True, save=True, format='png'):
