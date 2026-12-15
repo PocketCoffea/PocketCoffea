@@ -63,7 +63,7 @@ def test_passive_check_jobs_does_not_mutate_markers_or_state(tmp_path, monkeypat
     make_jobs(tmp_path)
     stamp = time.strftime("%m/%d %H:%M:%S", time.localtime(time.time() + 2))
     (tmp_path / "logs" / "job_123.log").write_text(
-        f"009 (123.0.000) {stamp} Job was aborted.\n"
+        f"009 (123.000.000) {stamp} Job was aborted.\n"
         "Job removed by SYSTEM_PERIODIC_REMOVE due to wall time exceeded.\n"
     )
     snapshots = {
@@ -212,7 +212,7 @@ def test_own_periodic_remove_is_a_timeout(tmp_path):
     make_jobs(tmp_path)
     stamp = time.strftime("%m/%d %H:%M:%S", time.localtime(time.time() + 2))
     (tmp_path / "logs" / "job_123.log").write_text(
-        f"009 (123.0.000) {stamp} Job was aborted.\n"
+        f"009 (123.000.000) {stamp} Job was aborted.\n"
         "\tThe job attribute PeriodicRemove expression '(JobStatus == 2) && "
         "(JobCurrentStartDate =!= undefined) && ((time() - JobCurrentStartDate) > "
         "(MaxRuntime - 300))' evaluated to TRUE\n"
@@ -221,3 +221,21 @@ def test_own_periodic_remove_is_a_timeout(tmp_path):
     assert check_jobs.is_time_limit_removal(
         "Job removed by SYSTEM_PERIODIC_REMOVE due to wall time exceeded.")
     assert not check_jobs.is_time_limit_removal("Job removed by user.")
+
+
+def test_abort_in_cluster_log_with_padded_process_number(tmp_path):
+    # The first lxplus submission writes one log per cluster, and HTCondor pads the
+    # process number to three digits in the event header: (7421.003.000) is job_3.
+    (tmp_path / "logs").mkdir(exist_ok=True)
+    for job in (0, 3, 45, 123):
+        (tmp_path / f"job_{job}.running").touch()
+    stamp = time.strftime("%m/%d %H:%M:%S", time.localtime(time.time() + 2))
+    lines = []
+    for proc in ("000", "003", "045", "123"):
+        lines.append(f"009 (7421.{proc}.000) {stamp} Job was aborted.\n")
+        lines.append("\tvia condor_rm (by user nathan)\n")
+        lines.append("...\n")
+    (tmp_path / "logs" / "job_7421.log").write_text("".join(lines))
+    assert check_jobs.scan_condor_log_failures(tmp_path, {}) == {
+        "job_0": "failed", "job_3": "failed", "job_45": "failed", "job_123": "failed",
+    }

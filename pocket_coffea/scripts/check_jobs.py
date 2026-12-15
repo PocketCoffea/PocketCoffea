@@ -236,7 +236,9 @@ def scan_condor_log_failures(jobs_folder, log_offsets):
                     handle.seek(start)
                     break
                 parts = path.stem.split(".", 1)
-                job = f"job_{parts[1]}" if len(parts) == 2 else f"job_{match.group(2)}"
+                # HTCondor pads the process number in the event header to three
+                # digits, "(5189350.003.000)": job_3, not job_003.
+                job = f"job_{parts[1]}" if len(parts) == 2 else f"job_{int(match.group(2))}"
                 if job not in active:
                     continue
                 year = time.localtime(active[job]).tm_year
