@@ -40,6 +40,7 @@ print-parameters ...           # dump the merged OmegaConf parameter tree
 
 # Tests
 pytest tests                                              # full suite
+pytest tests -m "not requires_eos"                        # only the tests that need no grid proxy
 pytest tests/test_calibrators.py                          # one file
 pytest tests/test_full_configs/test_full_configs.py::test_new_weights -x
 nox -s tests        # run via nox in an isolated venv
@@ -96,7 +97,7 @@ Concrete subclasses live in `executors_lxplus.py` (`ExecutorFactoryCondorCERN`) 
 
 - `tests/test_full_configs/<name>/config.py` — full mini-analyses run via `coffea.processor.Runner` with the `iterative` executor. Each test compares the new output against a reference `.coffea` baseline (`reference_commit` constant in `test_full_configs.py`); update the baseline only when behavior changes intentionally. Helpers `compare_outputs` and `compare_totalweight` live in `tests/utils.py`.
 - Unit-style suites: `test_calibrators.py`, `test_categorization.py`, `test_cut_functions.py`, `test_hlt_cut.py`, `test_runner.py`, `test_weights/`, plus `test_manual_jobs_splitting.py` and `test_recreate_jobs_blocklist.py` for the manual-job paths (no rucio/dask needed — they exercise the dependency-free helpers directly).
-- Many tests require xrootd/EOS access (grid proxy). They're designed to run inside the GitLab CI image.
+- Many tests require xrootd/EOS access (grid proxy). They're designed to run inside the GitLab CI image. `tests/conftest.py` marks them `requires_eos` (tests using the `events`/`events_run3` fixtures, full-config tests taking `base_path`, and explicitly marked ones) and skips them without a valid proxy; `-m "not requires_eos"` deselects them.
 - **Testing convention for helpers that talk to external services** (Rucio, DAS, xrootd, HTCondor): factor the network call into a small monkey-patchable function (e.g. `site_rewrite._query_replicas`) and patch *that*, not the underlying library. The host modules should lazy-import the heavy dependency inside the function so the module remains importable on a bare CI runner.
 
 ## Conventions / gotchas

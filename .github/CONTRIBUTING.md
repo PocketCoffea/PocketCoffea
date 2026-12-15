@@ -66,6 +66,14 @@ Use pytest to run the unit checks:
 pytest
 ```
 
+The tests that read NanoAOD files over XRootD (EOS and other CMS sites) are marked
+`requires_eos` and are skipped without a valid grid proxy (`voms-proxy-init -voms cms`).
+To run only the others, for example on a laptop:
+
+```bash
+pytest tests -m "not requires_eos"
+```
+
 # Coverage
 
 Use pytest-cov to generate coverage reports:
