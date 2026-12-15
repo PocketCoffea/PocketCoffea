@@ -59,3 +59,107 @@ def test_mplhep_below_1():
     spec = _requirement("mplhep").specifier
     assert spec.contains("0.4.1")
     assert not spec.contains("1.0.0")
+
+
+# --- imports and declarations --------------------------------------------------------
+
+PACKAGE = ROOT / "pocket_coffea"
+
+# Import name -> distribution, for the modules whose distribution is not installed here
+# or whose names differ.
+MODULE_TO_DISTRIBUTION = {
+    "yaml": "PyYAML",
+    "XRootD": "xrootd",
+    "pyxrootd": "xrootd",
+    "rucio": "rucio-clients",
+    "dask_jobqueue": "dask-jobqueue",
+    "dask_lxplus": "dask-lxplus",
+    "sklearn": "scikit-learn",
+}
+
+# Imported, but intentionally not declared: they come with a declared package.
+TRANSITIVE = {
+    "cycler": "matplotlib",
+    "urllib3": "requests",
+    "luigi": "law",
+}
+
+# Imported by modules that run only at one facility, whose environment provides them.
+SITE_PROVIDED = {
+    "ROOT",  # hadd-skimmed-files --check falls back without it
+    "coffea_casa",  # executors_casa
+    "dask_gateway",  # executors_purdue_af
+    "prometheus_client",  # executors_purdue_af
+    "lpcjobqueue",  # executors_lpc
+    "lhapdf",  # lib/reconstruction.py
+}
+
+# Imports that cannot work in any environment (DEP-010): not a missing declaration.
+BROKEN = {"parameters", "weights"}
+
+# Imported but not declared yet; each later fix removes its names (temporary).
+KNOWN_UNDECLARED = {"xgboost", "distributed", "dask_jobqueue", "dask_lxplus"}
+
+
+def _third_party_imports():
+    """{top-level module: [files]} imported anywhere under pocket_coffea/."""
+    import ast
+    import sys
+
+    found = {}
+    for path in sorted(PACKAGE.rglob("*.py")):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                top = name.split(".")[0]
+                if top == "pocket_coffea" or top in sys.stdlib_module_names:
+                    continue
+                found.setdefault(top, []).append(str(path.relative_to(ROOT)))
+    return found
+
+
+def _canonical(name):
+    from packaging.utils import canonicalize_name
+
+    return canonicalize_name(name)
+
+
+def _declared_distributions():
+    """Canonical names of requirements.txt plus every extra."""
+    names = {_canonical(r.name) for r in REQUIREMENTS}
+    for extra in PYPROJECT["project"].get("optional-dependencies", {}).values():
+        names |= {_canonical(Requirement(r).name) for r in extra}
+    return names
+
+
+def _distribution_of(module):
+    import importlib.metadata as md
+
+    if module in MODULE_TO_DISTRIBUTION:
+        return MODULE_TO_DISTRIBUTION[module]
+    installed = md.packages_distributions().get(module)
+    return installed[0] if installed else module
+
+
+@pytest.mark.skipif(not hasattr(__import__("sys"), "stdlib_module_names"), reason="needs Python >= 3.10")
+def test_every_import_is_declared():
+    declared = _declared_distributions()
+    skip = set(TRANSITIVE) | SITE_PROVIDED | BROKEN | KNOWN_UNDECLARED
+    missing = {
+        module: files[:3]
+        for module, files in _third_party_imports().items()
+        if module not in skip and _canonical(_distribution_of(module)) not in declared
+    }
+    assert not missing, f"imported but not declared in requirements.txt or an extra: {missing}"
+
+
+def test_transitive_carriers_are_declared():
+    declared = _declared_distributions()
+    for module, carrier in TRANSITIVE.items():
+        assert _canonical(carrier) in declared, f"{module} is expected to come with {carrier}"
