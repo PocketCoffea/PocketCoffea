@@ -700,6 +700,10 @@ class Shape:
         else:
             raise NotImplementedError("Plotting histograms without collapsing is still not implemented")
 
+        # Samples in one group must have the same variation axis before they are summed
+        if any(self.sample_is_MC.values()):
+            self.replace_missing_variations()
+
         if not self.style.has_samples_groups:
             return
         h_dict_grouped = {}

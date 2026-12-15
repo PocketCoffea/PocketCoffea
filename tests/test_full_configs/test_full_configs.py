@@ -9,7 +9,7 @@ from pocket_coffea.executors import executors_base as executors_lib
 from coffea import processor
 from coffea.processor import Runner
 from coffea.util import load, save
-from tests.utils import compare_outputs, compare_totalweight
+from tests.utils import compare_outputs, compare_totalweight, XROOTD_TIMEOUT
 import numpy as np
 import awkward as ak
 import hist
@@ -54,6 +54,7 @@ def test_new_weights(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -93,6 +94,7 @@ def test_custom_weights(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -161,6 +163,7 @@ def test_delayed_eval(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -317,6 +320,7 @@ def test_custom_weights_on_data(base_path: Path, monkeypatch: pytest.MonkeyPatch
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -332,7 +336,58 @@ def test_custom_weights_on_data(base_path: Path, monkeypatch: pytest.MonkeyPatch
     H = output["variables"]["nJetGood"]["DATA_SingleMuon"]["DATA_SingleMuon_2018_EraA"]
     assert np.isclose(H[{"cat":"2jets_B"}].values().sum()/ H[{"cat":"2jets_A"}].values().sum(), 2.0)
 
-    
+
+def test_weights_data_subsamples(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory):
+    # A by-subsample weight configured on a DATA sample must be applied to that
+    # subsample's histograms and exported columns. Two data subsamples select the same
+    # events; only 'wtd' carries a constant weight of 2, so its yield/weight is 2x 'unwtd'.
+    monkeypatch.chdir(base_path / "test_custom_weights")
+    outputdir = tmp_path_factory.mktemp("test_weights_data_subsamples")
+    config = load_config("config_weights_data_subsamples.py", save_config=True, outputdir=outputdir)
+    assert isinstance(config, Configurator)
+
+    run_options = defaults.get_default_run_options()["general"]
+    run_options["limit-files"] = 1
+    run_options["limit-chunks"] = 1
+    run_options["chunksize"] = 500
+    config.filter_dataset(run_options["limit-files"])
+
+    executor_factory = executors_lib.get_executor_factory("iterative",
+                                                          run_options=run_options,
+                                                          outputdir=outputdir)
+    executor = executor_factory.get()
+
+    run = Runner(
+        executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
+        chunksize=run_options["chunksize"],
+        maxchunks=run_options["limit-chunks"],
+        schema=processor.NanoAODSchema,
+        format="root"
+    )
+    output = run(config.filesets, treename="Events",
+                 processor_instance=config.processor_instance)
+    assert output is not None
+
+    ds = "DATA_SingleMuon_2018_EraA"
+
+    # Histograms: the data fill branch must fold the by-subsample weight.
+    Hw = output["variables"]["nJetGood"]["DATA_SingleMuon__wtd"][ds]
+    Hu = output["variables"]["nJetGood"]["DATA_SingleMuon__unwtd"][ds]
+    sw = Hw[{"cat": "2jets"}].values().sum()
+    su = Hu[{"cat": "2jets"}].values().sum()
+    assert su > 0
+    assert np.isclose(sw / su, 2.0)
+
+    # Columns: the exported per-event weight for the weighted data subsample is 2.0,
+    # and 1.0 for the unweighted one.
+    cw = output["columns"]["DATA_SingleMuon__wtd"][ds]["2jets"]["nominal"]["weight"].value
+    cu = output["columns"]["DATA_SingleMuon__unwtd"][ds]["2jets"]["nominal"]["weight"].value
+    assert len(cw) > 0
+    assert np.allclose(cw, 2.0)
+    assert np.allclose(cu, 1.0)
+
+
 def test_cartesian_categorization(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory):
     monkeypatch.chdir(base_path / "test_categorization" )
     outputdir = tmp_path_factory.mktemp("test_categorization_cartesian")
@@ -358,6 +413,7 @@ def test_cartesian_categorization(base_path: Path, monkeypatch: pytest.MonkeyPat
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -403,6 +459,7 @@ def test_promptmva_eval(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -460,6 +517,7 @@ def test_skimming(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_fac
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -518,6 +576,7 @@ def test_skimming(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_fac
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -558,6 +617,7 @@ def test_skimming_hadd(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -619,6 +679,7 @@ def test_skimming_hadd(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -654,6 +715,7 @@ def test_columns_export(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -688,6 +750,7 @@ def test_columns_export_parquet(base_path: Path, monkeypatch: pytest.MonkeyPatch
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,
@@ -735,6 +798,7 @@ def test_skimming_presel_any_variation(base_path: Path, monkeypatch: pytest.Monk
 
     run = Runner(
         executor=executor,
+        xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
         schema=processor.NanoAODSchema,

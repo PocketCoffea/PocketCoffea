@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: ttbar-dilepton-config
+expected_outcome: |
+  A config.py and a workflow.py for a Run3 (2022_postEE) dilepton analysis. Triggers are in the skim through
+  get_HLTsel and an HLT_triggers parameter keyed by year and primary dataset; the jet veto map is a preselection
+  cut on calibrated jets; data events shared by two primary datasets are counted once (veto on data only, e.g.
+  inverted get_HLTsel subsamples); shape
+  variations use calibrator names; the workflow creates every collection and n-count it uses and reads metadata
+  with self._year or self.events_metadata; every file path is built from the config directory.

@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: data-driven-fake-weight
+expected_outcome: |
+  custom_weights.py defines a WeightWrapper with isMC_only = False, two named variations (stat, closure) returned as
+  WeightDataMultiVariation only for the nominal shape variation, and safe handling of events without a lepton.
+  The answer explains that data histograms get only nominal and gives the supported method for data templates:
+  data subsamples with a ratio weight FF_shift/FF_nominal in their bysample block (as in
+  tests/test_full_configs/test_custom_weights/config_weights_data_subsamples.py). It never puts DATA_Muon in
+  variations, adds the weight to weights_classes, weights (CR_fake by category) and variations, and registers the
+  module with cloudpickle.

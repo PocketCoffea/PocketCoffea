@@ -43,6 +43,32 @@ The user can customize the process from the confguration file or by redefining w
   
 - [Join](https://mattermost.web.cern.ch/cms-exp/channels/pocketcoffea---qa) the Q&A CMS Mattermost channel for technical questions
 
+## Using PocketCoffea with Claude Code
+
+PocketCoffea ships a [Claude Code skill](https://code.claude.com/docs/en/skills) in
+[`.claude/skills/pocketcoffea`](.claude/skills/pocketcoffea/SKILL.md). It teaches Claude how to write and change
+analysis configurations, workflows, weights and calibrators, how to run and monitor jobs (including `condor@lxplus`
+and `check-jobs`), how to merge and plot the outputs, and the most common pitfalls. It was validated end to end on
+CMS Open Data with `condor@lxplus`.
+
+- **In a PocketCoffea clone** the skill is loaded automatically: start `claude` in the repository and ask.
+- **In your analysis repository** install it from the [cms-ml marketplace](https://github.com/cms-ml/marketplace)
+  (`cms` plugin):
+
+  ```text
+  /plugin marketplace add cms-ml/marketplace
+  /plugin install cms@cms-marketplace
+  ```
+
+  or copy `.claude/skills/pocketcoffea/` into the `.claude/skills/` folder of your analysis repository (or into
+  `~/.claude/skills/` for all your projects).
+
+Example requests: *"Write a config for a ttbar dilepton analysis on 2022_postEE with JES/JER and b-tag SF
+systematics"*, *"Add a data-driven fake-factor weight with stat and closure variations"*, *"31 of my condor@lxplus
+jobs failed with XRootD errors at one site: recover them and merge the outputs"*.
+
+This copy of the skill is the source; changes go through a pull request here and are then synced to the marketplace.
+
 ## Testing 
 At the moment this repository is mirrored to the CERN GitLab:  https://gitlab.cern.ch/cms-analysis/general/PocketCoffea.
 

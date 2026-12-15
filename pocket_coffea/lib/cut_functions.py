@@ -1,7 +1,8 @@
 import awkward as ak
 from .cut_definition import Cut
-from .triggers import get_trigger_mask_byprimarydataset,  apply_trigger_mask
+from .triggers import get_trigger_mask_byprimarydataset,  apply_trigger_mask, remove_trigger_prefix
 import correctionlib
+from pocket_coffea.lib.correction_cache import load_correction_set
 import numpy as np
 from coffea.lumi_tools import LumiMask
 
@@ -57,7 +58,7 @@ def get_HLTsel_custom(trigger_list, invert=False):
 
     The Cut function does not read the triggers configuration, but uses the list of triggers provided dynamically.
     '''
-    triggers_to_apply = [t.lstrip("HLT_") for t in trigger_list]
+    triggers_to_apply = [remove_trigger_prefix(t, "HLT_") for t in trigger_list]
     return Cut(
         name="HLT_trigger_"+ "_".join(trigger_list),
         params={"triggers_to_apply": triggers_to_apply,  "invert": invert},
@@ -112,7 +113,7 @@ def get_L1sel_custom(trigger_list, invert=False):
 
     The Cut function does not read the triggers configuration, but uses the list of triggers provided dynamically.
     '''
-    triggers_to_apply = [t.lstrip("L1_") for t in trigger_list]
+    triggers_to_apply = [remove_trigger_prefix(t, "L1_") for t in trigger_list]
     return Cut(
         name="L1_trigger_"+ "_".join(trigger_list),
         params={"triggers_to_apply": triggers_to_apply,  "invert": invert},
@@ -126,11 +127,19 @@ def get_L1sel_custom(trigger_list, invert=False):
 
 ###########################
 ## Implementation of JetVetoMaps 
-## (Recommended for Run 3, see https://cms-jerc.web.cern.ch/Recommendations/#jet-veto-maps)
+## (Mandatory for Run 3, see https://cms-jme-jerc.docs.cern.ch/recommendations/jet-veto-maps/)
 
-def get_JetVetoMap(name="JetVetoMaps"):
+def get_JetVetoMap(name="JetVetoMaps", jet_collection="Jet", min_pt=15., max_abs_eta=5.19, max_em_fraction=0.9):
+    """Event veto with the jet veto map.
+
+    ``jet_collection`` names the jets the map is evaluated on. JERC asks for the map to be
+    applied on jets after the nominal JEC (https://cms-jme-jerc.docs.cern.ch/faq/, "Should the jet veto map be evaluated
+    before or after nominal JEC?"); use it as a preselection (after the calibrators) with the
+    calibrated standard AK4 collection to follow that. Minimal jet selection: https://cms-jme-jerc.docs.cern.ch/recommendations/jet-veto-maps/. The defaults reproduce the
+    previous behaviour (``Jet``, pT > 15 GeV, |eta| < 5.19, EM fraction < 0.9, tightLepVeto ID).
+    """
     return Cut(
-        name=name, params={}, function=get_JetVetoMap_Mask
+        name=name, params={"jet_collection": jet_collection, "min_pt": min_pt, "max_abs_eta": max_abs_eta, "max_em_fraction": max_em_fraction}, function=get_JetVetoMap_Mask
     )
        
 def get_JetVetoMap_Mask(events, params, year, processor_params, sample, isMC, **kwargs):
@@ -139,15 +148,17 @@ def get_JetVetoMap_Mask(events, params, year, processor_params, sample, isMC, **
     # For nanoV15 no jetId key in Nano anymore. 
     # For nanoV12 (i.e. 22/23), jet Id is also buggy, should therefore be rederived
     # in the following, if nano_version not explicitly specified in params, v9 is assumed for Run2UL, v12 for 22/23 and v15 for 2024
-    jets = ak.with_field(events["Jet"], compute_jetId(events, "Jet", processor_params, year), "jetId_corrected")
+    collection = params.get("jet_collection", "Jet")
+    jets = ak.with_field(events[collection], compute_jetId(events, "Jet", processor_params, year,
+                         jet_collection=collection), "jetId_corrected")
     mask_for_VetoMap = (
         (jets["jetId_corrected"]>=6) # Must fulfill tightLepVeto
-        & (abs(jets.eta) < 5.19) # Must be within HCal acceptance
-        & (jets.pt > 15.) # Minimum pT
-        & ((jets["neEmEF"]+jets["chEmEF"])<0.9) # Energy fraction not dominated by ECal
+        & (abs(jets.eta) < params.get("max_abs_eta", 5.19)) # HCal acceptance
+        & (jets.pt > params.get("min_pt", 15.)) # Minimum pT
+        & ((jets["neEmEF"]+jets["chEmEF"]) < params.get("max_em_fraction", 0.9)) # ECal fraction
     )
     jets = jets[mask_for_VetoMap]
-    cset = correctionlib.CorrectionSet.from_file(
+    cset = load_correction_set(
         processor_params.jet_scale_factors.vetomaps[year]["file"]
     )
     corr = cset[processor_params.jet_scale_factors.vetomaps[year]["name"]]
@@ -334,6 +345,9 @@ def nBtagMin(events, params, year, processor_params, **kwargs):
     '''Mask for min N jets with minpt and passing btagging.
     The btag params will come from the processor, not from the parameters
     '''
+    # Local import to avoid the circular import chain
+    # configurator -> cuts -> cut_functions -> jets -> utils -> configurator
+    from .jets import get_btag_wp_threshold
     if params["coll"] == "BJetGood":
         # No need to apply the btaggin on the jet
         # Assume that the collection of clean bjets has been created
@@ -350,7 +364,7 @@ def nBtagMin(events, params, year, processor_params, **kwargs):
                 ak.sum(
                     (
                         events[params["coll"]][btagparam["btagging_algorithm"]]
-                        > btagparam["btagging_WP"][params["wp"]]
+                        > get_btag_wp_threshold(btagparam, params["wp"])
                     )
                     & (events[params["coll"]].pt >= params["minpt"]),
                     axis=1,
@@ -362,7 +376,7 @@ def nBtagMin(events, params, year, processor_params, **kwargs):
                 ak.sum(
                     (
                         events[params["coll"]][btagparam["btagging_algorithm"]]
-                        > btagparam["btagging_WP"][params["wp"]]
+                        > get_btag_wp_threshold(btagparam, params["wp"])
                     ),
                     axis=1,
                 )
@@ -374,6 +388,9 @@ def nBtagEq(events, params, year, processor_params, **kwargs):
     '''Mask for == N jets with minpt and passing btagging.
     The btag params will come from the processor, not from the parameters
     '''
+    # Local import to avoid the circular import chain
+    # configurator -> cuts -> cut_functions -> jets -> utils -> configurator
+    from .jets import get_btag_wp_threshold
     if params["coll"] == "BJetGood":
         # No need to apply the btaggin on the jet
         # Assume that the collection of clean bjets has been created
@@ -390,7 +407,7 @@ def nBtagEq(events, params, year, processor_params, **kwargs):
                 ak.sum(
                     (
                         events[params["coll"]][btagparam["btagging_algorithm"]]
-                        > btagparam["btagging_WP"][params["wp"]]
+                        > get_btag_wp_threshold(btagparam, params["wp"])
                     )
                     & (events[params["coll"]].pt >= params["minpt"]),
                     axis=1,
@@ -402,7 +419,7 @@ def nBtagEq(events, params, year, processor_params, **kwargs):
                 ak.sum(
                     (
                         events[params["coll"]][btagparam["btagging_algorithm"]]
-                        > btagparam["btagging_WP"][params["wp"]]
+                        > get_btag_wp_threshold(btagparam, params["wp"])
                     ),
                     axis=1,
                 )
@@ -411,23 +428,23 @@ def nBtagEq(events, params, year, processor_params, **kwargs):
 
 
 def nElectron(events, params, year, **kwargs):
-    '''Mask for min N electrons with minpt.'''
-    if params["coll"] == "ElectronGood":
-        return events.nElectronGood >= params["N"]
-    elif params["coll"] == "Electron":
-        return events.nElectron >= params["N"]
+    '''Mask for min N electrons above `minpt`.'''
+    coll = params["coll"]
+    minpt = params.get("minpt", 0)
+    if coll in ("ElectronGood", "Electron"):
+        return ak.sum(events[coll].pt > minpt, axis=1) >= params["N"]
     else:
-        raise Exception(f"The collection '{params['coll']}' does not exist.")
+        raise Exception(f"The collection '{coll}' does not exist.")
 
 
 def nMuon(events, params, year, **kwargs):
-    '''Mask for min N electrons with minpt.'''
-    if params["coll"] == "MuonGood":
-        return events.nMuonGood >= params["N"]
-    elif params["coll"] == "Muon":
-        return events.nMuon >= params["N"]
+    '''Mask for min N muons above `minpt`.'''
+    coll = params["coll"]
+    minpt = params.get("minpt", 0)
+    if coll in ("MuonGood", "Muon"):
+        return ak.sum(events[coll].pt > minpt, axis=1) >= params["N"]
     else:
-        raise Exception(f"The collection '{params['coll']}' does not exist.")
+        raise Exception(f"The collection '{coll}' does not exist.")
 
 
 ##########################33

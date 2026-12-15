@@ -50,7 +50,12 @@ def filter_output_by_category(o, categories):
             for s, _dict in val.items():
                 o_filtered[key][k][s] = {}
                 for sam, hist in _dict.items():
-                    o_filtered[key][k][s][sam] = hist[{'cat' : categories}]
+                    # Variables may be configured for only a subset of the
+                    # analysis categories.  Select the intersection so a
+                    # category block can retain an empty histogram when none
+                    # of its categories apply to this variable.
+                    selected_categories = [cat for cat in categories if cat in hist.axes['cat']]
+                    o_filtered[key][k][s][sam] = hist[{'cat' : selected_categories}]
 
     for key in allkeys:
         o_filtered[key] = o[key]
@@ -130,10 +135,10 @@ def compare_dict_types(d1, d2, path=""):
 
         # Recursively check if the value is a dictionary
         if isinstance(d1[key], dict) and isinstance(d2[key], dict):
-            type_mismatch_found = compare_dict_types(d1[key], d2[key], current_path)
+            type_mismatch_found |= compare_dict_types(d1[key], d2[key], current_path)
         # Recursively check if the value is a list or tuple
         elif isinstance(d1[key], (list, tuple)) and isinstance(d2[key], (list, tuple)):
             for i, (item1, item2) in enumerate(zip(d1[key], d2[key])):
                 item_path = f"{current_path}[{i}]"
-                type_mismatch_found = compare_dict_types({item_path: item1}, {item_path: item2})
+                type_mismatch_found |= compare_dict_types({item_path: item1}, {item_path: item2})
     return type_mismatch_found

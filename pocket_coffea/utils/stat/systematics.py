@@ -11,7 +11,9 @@ class SystematicUncertainty:
     Store information about one systematic uncertainty.
 
     :param name: Name of the systematic uncertainty.
-    :param typ: Type of the systematic uncertainty (e.g. 'shape', 'lnN').
+    :param typ: Type of the systematic uncertainty as written in the datacard: 'lnN' or one of
+        the Combine shape flavours 'shape', 'shapeN', 'shapeU', 'shape?'. All shape flavours
+        need Up/Down templates and are handled alike; only the datacard line differs.
     :param processes: List or tuple of process names affected, or a dict mapping process names to values.
     :param years: List or tuple of years the uncertainty applies to.
     :param value: Value (float or tuple of floats) of the uncertainty for all processes, or None if using a dict for processes.
@@ -97,6 +99,18 @@ class Systematics(dict[str, SystematicUncertainty]):
             raise TypeError(
                 f"All elements of {systematics} must be of type SystematicUncertainty"
             )
+        # Building the dict by comprehension silently drops all but the last entry when
+        # two systematics share a datacard_name (a natural mistake when declaring the
+        # same systematic for different year/process lists), making a nuisance vanish
+        # from the card. Detect the collision instead.
+        names = [systematic.datacard_name for systematic in systematics]
+        duplicates = sorted({n for n in names if names.count(n) > 1})
+        if duplicates:
+            raise ValueError(
+                f"Duplicate systematic datacard_name(s): {duplicates}. "
+                "Each SystematicUncertainty must have a unique datacard_name; merge "
+                "the process/year lists into a single declaration instead."
+            )
         super().__init__(
             {systematic.datacard_name: systematic for systematic in systematics}
         )
@@ -117,13 +131,21 @@ class Systematics(dict[str, SystematicUncertainty]):
         """Number of Systematics"""
         return len(self.keys())
 
+    @staticmethod
+    def _is_type(syst: SystematicUncertainty, syst_type: str) -> bool:
+        # "shape" covers every Combine shape flavour (shape, shapeN, shapeU, shape?):
+        # they all carry Up/Down templates and only differ in the datacard line.
+        if syst_type == "shape":
+            return syst.typ.startswith("shape")
+        return syst.typ == syst_type
+
     def list_type(self, syst_type: str) -> list[str]:
-        """List of Names of Systematics of a specific type."""
-        return [key for key in self if self[key].typ == syst_type]
+        """List of Names of Systematics of a specific type ("shape" matches all shape flavours)."""
+        return [key for key in self if self._is_type(self[key], syst_type)]
 
     def get_systematics_by_type(self, syst_type: str) -> dict[SystematicUncertainty]:
-        """Dict of Systematics of a specific type."""
-        return {name: syst for name, syst in self.items() if syst.typ == syst_type}
+        """Dict of Systematics of a specific type ("shape" matches all shape flavours)."""
+        return {name: syst for name, syst in self.items() if self._is_type(syst, syst_type)}
 
     def get_systematics_by_process(
         self, process: Process

@@ -1,6 +1,9 @@
 import awkward as ak
 import numpy as np
 import correctionlib
+from pocket_coffea.lib.correction_cache import load_correction_set
+
+from pocket_coffea.lib.jets import jets_in_original_order
 
 
 def get_ele_scaled_etdependent(ele, json_scale, 
@@ -9,7 +12,7 @@ def get_ele_scaled_etdependent(ele, json_scale,
     '''
     From example: https://gitlab.cern.ch/cms-analysis-metadata/EGM/examples/-/blob/latest/egmScaleAndSmearingExample.py
     '''
-    evaluator = correctionlib.CorrectionSet.from_file(json_scale)
+    evaluator = load_correction_set(json_scale)
     evaluator_scale = evaluator.compound[correction_name]
     smear_and_syst_evaluator = evaluator[syst_correction_name]
     ele_gain_flat = ak.flatten(ele["seedGain"])
@@ -67,7 +70,7 @@ def get_ele_scaled_etdependent(ele, json_scale,
     
 
 def get_ele_scaled(ele, json_scale, correction_name, isMC, runNr):
-    evaluator = correctionlib.CorrectionSet.from_file(json_scale)
+    evaluator = load_correction_set(json_scale)
     evaluator_scale = evaluator[correction_name]
     ele_gain_flat = ak.flatten(ele["seedGain"])
     ele_eta_flat = ak.flatten(ele["etaSC"])
@@ -108,7 +111,7 @@ def get_ele_smeared_etdependent(mc_ele, jsonFileName, correction_name, isMC, onl
     '''
     if not isMC:
         return
-    evaluator = correctionlib.CorrectionSet.from_file(jsonFileName)
+    evaluator = load_correction_set(jsonFileName)
     evaluator_smearing = evaluator[correction_name]
     ele_eta_flat = ak.flatten(mc_ele["etaSC"]) # eta of supercluster
     ele_r9_flat = ak.flatten(mc_ele["r9"])
@@ -177,7 +180,7 @@ def get_ele_smeared_etdependent(mc_ele, jsonFileName, correction_name, isMC, onl
 def get_ele_smeared(mc_ele, jsonFileName,correction_name, isMC, only_nominal=True, seed=125):
     if not isMC:
         return
-    evaluator = correctionlib.CorrectionSet.from_file(jsonFileName)
+    evaluator = load_correction_set(jsonFileName)
     evaluator_smearing = evaluator[correction_name]
     ele_eta_flat = ak.flatten(mc_ele["etaSC"])
     ele_r9_flat = ak.flatten(mc_ele["r9"])
@@ -209,7 +212,7 @@ def get_ele_smeared(mc_ele, jsonFileName,correction_name, isMC, only_nominal=Tru
                 "down": mc_ele_pt_down}
 
 
-def lepton_selection(events, lepton_flavour, params):
+def lepton_selection(events, lepton_flavour, params, return_mask=False):
 
     leptons = events[lepton_flavour]
     cuts = params.object_preselection[lepton_flavour]
@@ -236,7 +239,11 @@ def lepton_selection(events, lepton_flavour, params):
         good_leptons = passes_eta & passes_pt & passes_iso & passes_id
     else:
         raise ValueError(f"Lepton flavour {lepton_flavour} not supported for selection")
-    return leptons[good_leptons]
+
+    if return_mask:
+        return leptons[good_leptons], good_leptons
+    else:
+        return leptons[good_leptons]
 
 
 def lepton_selection_promptMVA(events, lepton_flavour, params, year, 
@@ -250,15 +257,18 @@ def lepton_selection_promptMVA(events, lepton_flavour, params, year,
     passes_eta = abs(leptons.eta) < cuts["eta"]
     passes_pt = leptons.pt > cuts["pt"]
 
-    # closest jet cut on btag
-    valid_jetIdx = ak.mask(leptons["jetIdx"], leptons["jetIdx"] != -1)
-    btag = ak.where(
-            leptons["jetIdx"] == -1,
-            0.0,
-            ak.fill_none(events["Jet"][valid_jetIdx]["btagDeepFlavB"], -10.0),
-    )
-    pass_btag_cut = btag < cuts["btag_cut"][year]
-    
+    pass_btag_cut = True
+    if "btag_cut" in list(cuts.keys()):
+        # closest jet cut on btag. leptons["jetIdx"] indexes the Jet collection in its
+        # original NanoAOD order, so undo any calibrator re-sorting before the lookup.
+        jets = jets_in_original_order(events["Jet"])
+        valid_jetIdx = ak.mask(leptons["jetIdx"], leptons["jetIdx"] != -1)
+        btag = ak.where(
+                leptons["jetIdx"] == -1,
+                0.0,
+                ak.fill_none(jets[valid_jetIdx]["btagDeepFlavB"], -10.0),
+        )
+        pass_btag_cut = btag < cuts["btag_cut"][year]
 
     if lepton_flavour == "Electron":
         # Requirements on SuperCluster eta, isolation and id
@@ -270,7 +280,7 @@ def lepton_selection_promptMVA(events, lepton_flavour, params, year,
         passes_dxy_check = abs(leptons.dxy) < cuts["dxy"]
         passes_dz_check = abs(leptons.dz) < cuts["dz"]
         if "iso" in cuts.keys():
-            passes_iso = leptons.pfRelIso03_all < cuts["iso"]
+            passes_iso = leptons.miniPFRelIso_all < cuts["iso"]
         if apply_mva_cut:
             pass_id = leptons[mva_var] > cuts["mva_wp"][year]
         else:
@@ -278,11 +288,11 @@ def lepton_selection_promptMVA(events, lepton_flavour, params, year,
 
         good_leptons = (passes_eta & passes_pt & passes_SC & passes_iso & 
                         passes_sip3d & passes_lostHits & passes_dxy_check &
-                          passes_dz_check & pass_btag_cut & pass_id)
+                          passes_dz_check & pass_btag_cut& pass_id)
 
     elif lepton_flavour == "Muon":
         # Requirements on isolation and id
-        passes_iso = leptons.pfRelIso04_all < cuts["iso"]
+        passes_iso = leptons.miniPFRelIso_all < cuts["iso"]
         passes_sip3d = leptons.sip3d < cuts["sip3d"]
         passes_dxy_check = abs(leptons.dxy) < cuts["dxy"]
         passes_dz_check = abs(leptons.dz) < cuts["dz"]

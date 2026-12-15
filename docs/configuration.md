@@ -515,6 +515,19 @@ In default `"skim"` mode the skim is a pure "drop obviously useless events" stag
 look at branches that exist before any object correction. This is the standard recipe and what the rest of the
 documentation assumes.
 
+#### Resubmitting a partially failed skim
+
+Set `workflow_options={"skim_skip_existing": True}` to skip completely a chunk whose output file already exists at
+the destination and is readable (the file is opened with uproot, also through XRootD; its size must reach the end
+recorded in the ROOT header; a missing, truncated or corrupted file is processed again). The check runs at
+the start of `process()`, so a skipped chunk does not run the skim, the calibration loop or the preselection
+(important for `skim_mode: "presel_any_variation"`). The skim outputs are taken from the existing file: cutflow
+`skim` and `nskimmed_events` from its number of entries, `sum_genweights_skimmed` from its `genWeight` sum.
+`cutflow["initial"]` and `sum_genweights` are still computed from the input chunk, so the skimmed dataset
+definition stays complete. Use it only when you resubmit the **same** config with the **same** chunksize: the output
+filename is built from the input file uuid and the chunk entry range, so a different chunksize produces new files and
+the old ones are stale. A file written with a different skim or preselection is also accepted as it is.
+
 #### `skim_mode: "presel_any_variation"`
 
 The variation-aware mode lets you push the skim much closer to the analysis preselection without losing events that
@@ -641,7 +654,7 @@ physically correct behaviour for cross-section normalisation.
 #### Practical tips
 
 - **Run the skim on `condor@lxplus`.** Each condor job produces its own slice of skimmed files; failed jobs can be
-  resubmitted individually with `--recreate-jobs` (see `running.md`). The dask scheduler is overkill for an embarrassingly
+  resubmitted individually with `pocket-coffea check-jobs --recreate` (see `running.md`). The dask scheduler is overkill for an embarrassingly
   parallel write-only step.
 - **`hadd` the per-chunk files** afterwards with `pocket-coffea hadd-skimmed-files` to reduce file count and size
   amplification (typical chunk files are ~tens of MB). The post-hadd helper produces an updated dataset definition JSON
@@ -1203,6 +1216,35 @@ At the moment the output columns gets accumulated over all the chunks of the pro
 file. 
 This may cause memory problems in case of a large number of events or exported data. A solution is to export single
 files separately: the option is under development. 
+:::
+
+
+### Exported weight columns
+
+Besides the `ColOut` collections you request, the columns output **automatically** includes
+the event weight, so the exported arrays can be used directly for weighted analysis or ML
+training without recomputing it:
+
+- **`weight`** — the nominal total event weight of that category: the product of the
+  inclusive weights, the by-category weights and, for a `sample__subsample` output, the
+  by-subsample weights. It is exactly the weight used to fill the histograms of the same
+  (sample/subsample, category), masked with the same category (and subsample) selection as
+  the exported columns.
+- **`weight_variation_{name}`** — *MC only*. One column per weight variation configured in
+  the `variations["weights"]` block (e.g. `weight_variation_sf_btagUp`,
+  `weight_variation_sf_btagDown`). Data outputs carry no weight-variation columns.
+
+All weight columns share the same length as the other columns of the category (they are
+masked identically). When dumping per-chunk parquet arrays
+(`dump_columns_as_arrays_per_chunk`, see below) the `weight` field is added to the awkward
+array in the same way.
+
+:::{note}
+For subsample outputs the `weight` column folds in the by-subsample weights (the same
+`<sample>__<subsample>` weights configured in the `weights["bysample"]` block). If you are
+on an older PocketCoffea version whose subsample `weight` column looks like the inclusive
+sample weight (missing the by-subsample factor), update to a version that includes the
+by-subsample column-weight fix.
 :::
 
 
