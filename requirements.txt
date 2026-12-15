@@ -14,16 +14,11 @@ boost_histogram>=1.5.0
 hist>=2.8.0
 PyYAML
 requests
-parsl
 matplotlib>=3.7
 rich
 rucio-clients>=37.5.0
-onnxruntime
 omegaconf
-law
 click>=8.0.4
 correctionlib<2.8.0
 setuptools<71
-pytest-xdist
-parton
 xrootd

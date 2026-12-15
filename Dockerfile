@@ -22,4 +22,4 @@ RUN echo "=======================================" && \
     fi && \
     echo "Installing PocketCoffea" && \
     python -m pip install "setuptools<71" && \
-    python -m pip install ".[ml]" --verbose
+    python -m pip install ".[ml,law,parsl,parton,test]" --verbose

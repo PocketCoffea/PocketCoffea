@@ -171,8 +171,7 @@ INDIRECT = {
     "boost-histogram": "version floor for hist",
 }
 
-# Required but used by no file; each later fix removes its names (temporary).
-KNOWN_UNUSED = {"onnxruntime", "parton", "pytest-xdist"}
+KNOWN_UNUSED = set()
 
 
 def test_every_requirement_is_used():
@@ -193,3 +192,47 @@ def test_keras_not_required():
     assert "keras" not in {_canonical(r.name) for r in REQUIREMENTS}
     assert "keras" in {_canonical(Requirement(r).name) for r in PYPROJECT["project"]["optional-dependencies"]["ml"]}
     assert "ENV KERAS_BACKEND=torch" in (ROOT / "Dockerfile").read_text()
+
+
+# Packages of the extras: a plain install does not have them.
+OPTIONAL_MODULES = ["law", "luigi", "parsl", "onnxruntime", "keras", "parton", "xgboost"]
+
+# What a plain install must be able to import: the CLI, the processor, plotting and
+# dataset building.
+CORE_MODULES = [
+    "pocket_coffea.__main__",
+    "pocket_coffea.scripts.runner",
+    "pocket_coffea.workflows.base",
+    "pocket_coffea.utils.plot_utils",
+    "pocket_coffea.scripts.dataset.build_datasets",
+    "pocket_coffea.utils.dataset",
+    "pocket_coffea.scripts.merge_outputs",
+]
+
+
+def _import_with_hidden(modules, hidden):
+    """Import ``modules`` in a fresh interpreter in which ``hidden`` cannot be imported."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        f"for name in {hidden!r}: sys.modules[name] = None\n"
+        f"for module in {modules!r}: __import__(module)\n"
+    )
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT)
+
+
+def test_core_imports_without_optional_packages():
+    result = _import_with_hidden(CORE_MODULES, OPTIONAL_MODULES)
+    assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_optional_packages_are_extras():
+    extras = PYPROJECT["project"]["optional-dependencies"]
+    required = {_canonical(r.name) for r in REQUIREMENTS}
+    for name in ("parsl", "law", "onnxruntime", "parton", "pytest-xdist"):
+        assert _canonical(name) not in required, f"{name} should be an extra, not required"
+    assert "parsl" in extras["parsl"] and "law" in extras["law"] and "parton" in extras["parton"]
+    assert "onnxruntime" in extras["ml"]
+    assert "pytest-xdist" in extras["test"]

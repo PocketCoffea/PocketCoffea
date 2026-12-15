@@ -9,11 +9,6 @@ from functools import partial
 import subprocess
 import requests
 import uproot
-import parsl
-import uproot
-from parsl import python_app
-from parsl.config import Config
-from parsl.executors.threads import ThreadPoolExecutor
 from concurrent.futures import ThreadPoolExecutor as TPE
 
 import urllib3
@@ -489,7 +484,7 @@ class Dataset:
             print(f"Checking sample {sample.name}")
             sample.check_files(self.prefix)
 
-    @python_app
+    @staticmethod
     def down_file(fname, out, ith=None):
         if ith is not None:
             print(ith)
@@ -497,6 +492,13 @@ class Dataset:
         return 0
 
     def download(self):
+        # parsl is optional (extra "parsl"): only this method needs it
+        import parsl
+        from parsl import python_app
+        from parsl.config import Config
+        from parsl.executors.threads import ThreadPoolExecutor
+
+        down_file = python_app(self.down_file)
         # Setup multithreading
         config_parsl = Config(executors=[ThreadPoolExecutor(max_threads=8)])
         parsl.load(config_parsl)
@@ -525,7 +527,7 @@ class Dataset:
                 if os.path.isfile(out):
                     'File found'
                 else:
-                    x = self.down_file(fname, out, ith)
+                    x = down_file(fname, out, ith)
                     run_futures.append(x)
             if isinstance(self.sample_dict[key], dict):
                 out_dict[key] = {}
