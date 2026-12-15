@@ -1,4 +1,5 @@
 from ..calibrator import Calibrator
+import hashlib
 import numpy as np
 import vector
 import awkward as ak
@@ -668,9 +669,108 @@ class METCalibrator(Calibrator):
         self.component_fields = [f"delta_{kind}_{axis}" for kind in ("jet", "lowpt", "electron", "muon") for axis in ("px", "py")]
         if self.store_components:
             self.calibrated_collections += [f"{self.met_branch}.{field}" for field in self.component_fields]
-       
+
+    # Inputs and result of each MET term in the first pass (see _sum_if_changed)
+    _term_cache = None
+
     def initialize(self, events):
-        pass
+        self._term_cache = {}
+
+    # Fields read by each term. Keep them in step with _jet_term and _corrT1METJet_term:
+    # a field that is read but not listed would not trigger a recomputation. The fields
+    # that the variations change come first, to find a difference early.
+    _jet_term_fields = ("rawFactor", "pt", "jer_factor", "eta", "phi", "muonSubtrFactor",
+                        "muonSubtrDeltaPhi", "chEmEF", "neEmEF")
+    _corrT1METJet_term_fields = ("rawFactor", "rawPt", "jer_factor", "eta", "phi",
+                                 "muonSubtrFactor", "muonSubtrDeltaPhi", "EmEF")
+
+    def _sum_if_changed(self, kind, objects, fields, compute):
+        """Return compute(objects), reusing the result of the first pass if the inputs are the same.
+
+        The first pass is the nominal one, and most variations change one collection (the AK8
+        jets change none of the MET inputs), so most terms are the nominal ones. The values
+        are compared, not the variation name: this holds whatever calibrator or workflow
+        changed the objects. Only a digest of each input is kept, not the arrays.
+        """
+        fields = [field for field in fields if field in objects.fields]
+
+        def digest(field):
+            if field is None:
+                array = ak.to_numpy(ak.num(objects[fields[0]], axis=1))
+            else:
+                array = ak.to_numpy(ak.flatten(objects[field], axis=1))
+            if isinstance(array, np.ma.MaskedArray):
+                # missing values: never taken as unchanged
+                return object()
+            array = np.ascontiguousarray(array)
+            return array.dtype.str, hashlib.blake2b(array.view(np.uint8), digest_size=16).digest()
+
+        if self._term_cache is None:
+            self._term_cache = {}
+        if kind not in self._term_cache:
+            result = compute(objects)
+            # None stands for the number of objects per event
+            self._term_cache[kind] = ({field: digest(field) for field in [None, *fields]}, result)
+            return result
+
+        first_inputs, first_result = self._term_cache[kind]
+        # stops at the first field that differs
+        if list(first_inputs) == [None, *fields] and all(
+            digest(field) == first for field, first in first_inputs.items()
+        ):
+            return first_result
+        return compute(objects)
+
+    def _jec_factor(self, jets):
+        # The JetsCalibrator keeps rawFactor consistent with the (possibly varied) pt
+        # -- see JetsCalibrator.apply_variation -- so 1/(1-rawFactor) is the correct
+        # L1L2L3 factor and pt*(1-rawFactor) is the invariant raw pt for both the
+        # nominal and the JES/JER variations.
+        # CorrT1METJet can be calibrated by JetsCalibrator when configured.
+        # Its rawFactor must describe the selected calibrated/varied collection.
+        factor = 1./(1. - jets["rawFactor"])
+        if self.isMC and not self.propagate_jer:
+            if "jer_factor" not in jets.fields:
+                raise ValueError("MET-only JER control requires JetsCalibrator jer_factor bookkeeping")
+            if ak.any((jets.jer_factor <= 0) | ~np.isfinite(jets.jer_factor)):
+                raise ValueError("Invalid jer_factor in Type-1 MET inputs")
+            factor = factor / jets.jer_factor
+        return factor
+
+    def _type1_sum(self, jets, pt_noMuRaw, em_fraction):
+        """Sum over the jets of p2D(L1L2L3) - p2D(L1), both without the muons."""
+        if "muonSubtrDeltaPhi" in jets.fields:
+            phi_noMuRaw = jets["muonSubtrDeltaPhi"] + jets["phi"]
+        else:
+            phi_noMuRaw = jets["phi"]
+        jecL1 = 1. # For Puppi jets (Run3). NB: wrong for Run2 CHS jets, which carry
+                   # an L1/PU offset -> deferred to the Run2 MET follow-up (A2).
+        pt_noMuL1 = pt_noMuRaw * jecL1
+        pt_noMuL1L2L3 = pt_noMuRaw * self._jec_factor(jets)
+
+        mask = pt_noMuL1L2L3 > 15
+        if em_fraction is not None:
+            mask = mask & (em_fraction < 0.9)
+        if self.max_abs_eta is not None:
+            mask = mask & (abs(jets.eta) < self.max_abs_eta)
+
+        delta = (vector.zip({"rho": pt_noMuL1L2L3[mask], "phi": phi_noMuRaw[mask]})
+                 - vector.zip({"rho": pt_noMuL1[mask], "phi": phi_noMuRaw[mask]}))
+        # Summing vectors in Cartesian coordinates
+        return vector.zip({"x": ak.sum(delta.x, axis=1), "y": ak.sum(delta.y, axis=1)})
+
+    def _jet_term(self, jets):
+        pt_noMuRaw = jets["pt"] * (1. - jets["rawFactor"])*(1. - jets["muonSubtrFactor"])
+        return self._type1_sum(jets, pt_noMuRaw, jets["chEmEF"] + jets["neEmEF"])
+
+    def _corrT1METJet_term(self, jets):
+        pt_noMuRaw = jets["rawPt"] * (1. - jets["muonSubtrFactor"])
+        return self._type1_sum(jets, pt_noMuRaw, jets["EmEF"] if "EmEF" in jets.fields else None)
+
+    def _lepton_term(self, leptons):
+        delta = (vector.zip({"rho": leptons["pt"], "phi": leptons["phi"]})
+                 - vector.zip({"rho": leptons["pt_orig"], "phi": leptons["phi"]}))
+        return vector.zip({"x": ak.sum(delta.x, axis=1), "y": ak.sum(delta.y, axis=1)})
 
     def calibrate(self, events, orig_colls, variation, already_applied_calibrators=None):
         '''
@@ -683,126 +783,39 @@ class METCalibrator(Calibrator):
                        for field in self.component_fields} if self.store_components else {})
         # Check if the MET calibration is active
         if self.met_calib_active:
-            # print("Calibrating METs using jet collection:", self.jet_collection)
-            jets_calib = events[self.jet_collection]
-            # The JetsCalibrator keeps rawFactor consistent with the (possibly varied) pt
-            # -- see JetsCalibrator.apply_variation -- so 1/(1-rawFactor) is the correct
-            # L1L2L3 factor and pt*(1-rawFactor) is the invariant raw pt for both the
-            # nominal and the JES/JER variations.
-            jet_jecL1L2L3 = 1./(1. - jets_calib["rawFactor"])
-            jet_jecL1 = 1. # For Puppi jets (Run3). NB: wrong for Run2 CHS jets, which carry
-                           # an L1/PU offset -> deferred to the Run2 MET follow-up (A2).
-
-            corrT1METJet = events[self.corrT1METJet_branch]
-            corrT1METJet_jecL1L2L3 = 1./(1. - corrT1METJet["rawFactor"])
-            # CorrT1METJet can be calibrated by JetsCalibrator when configured.
-            # Its rawFactor must describe the selected calibrated/varied collection.
-            if self.isMC and not self.propagate_jer:
-                for jets in (jets_calib, corrT1METJet):
-                    if "jer_factor" not in jets.fields:
-                        raise ValueError("MET-only JER control requires JetsCalibrator jer_factor bookkeeping")
-                    if ak.any((jets.jer_factor <= 0) | ~np.isfinite(jets.jer_factor)):
-                        raise ValueError("Invalid jer_factor in Type-1 MET inputs")
-                jet_jecL1L2L3 = jet_jecL1L2L3 / jets_calib.jer_factor
-                corrT1METJet_jecL1L2L3 = corrT1METJet_jecL1L2L3 / corrT1METJet.jer_factor
-
-            jet_pt_noMuRaw = jets_calib["pt"] * (1. - jets_calib["rawFactor"])*(1. - jets_calib["muonSubtrFactor"])
-            if "muonSubtrDeltaPhi" in jets_calib.fields:
-                jet_phi_noMuRaw = jets_calib["muonSubtrDeltaPhi"] + jets_calib["phi"]
-            else:
-                jet_phi_noMuRaw = jets_calib["phi"]
-            corrT1METJet_pt_noMuRaw = corrT1METJet["rawPt"] * (1. - corrT1METJet["muonSubtrFactor"])
-            if "muonSubtrDeltaPhi" in corrT1METJet.fields:
-                corrT1METJet_phi_noMuRaw = corrT1METJet["muonSubtrDeltaPhi"] + corrT1METJet["phi"]
-            else:
-                corrT1METJet_phi_noMuRaw = corrT1METJet["phi"]  
-            
-            jet_pt_noMuL1 = jet_pt_noMuRaw  * jet_jecL1
-            jet_pt_noMuL1L2L3 = jet_pt_noMuRaw * jet_jecL1L2L3 
-            corrT1METJet_pt_noMuL1 = corrT1METJet_pt_noMuRaw * jet_jecL1
-            corrT1METJet_pt_noMuL1L2L3 = corrT1METJet_pt_noMuRaw * corrT1METJet_jecL1L2L3
-            
-            mask_jets = (jet_pt_noMuL1L2L3>15) & \
-                        (jets_calib["chEmEF"] + jets_calib["neEmEF"] < 0.9) 
-            if "EmEF" in corrT1METJet.fields:
-                mask_corrT1METJet = (corrT1METJet_pt_noMuL1L2L3 > 15) & \
-                                    (corrT1METJet["EmEF"] < 0.9)
-            else:
-                mask_corrT1METJet = corrT1METJet_pt_noMuL1L2L3 > 15
-
-            if self.max_abs_eta is not None:
-                mask_jets = mask_jets & (abs(jets_calib.eta) < self.max_abs_eta)
-                mask_corrT1METJet = mask_corrT1METJet & (abs(corrT1METJet.eta) < self.max_abs_eta)
-
-            jet_p2D_noMuL1L2L3 = vector.zip({"rho": jet_pt_noMuL1L2L3[mask_jets], 
-                                            "phi": jet_phi_noMuRaw[mask_jets]})
-            jet_p2D_noMuL1 = vector.zip({"rho": jet_pt_noMuL1[mask_jets], 
-                                        "phi": jet_phi_noMuRaw[mask_jets]})
-            corrT1METJet_p2D_noMuL1L2L3 = vector.zip({"rho": corrT1METJet_pt_noMuL1L2L3[mask_corrT1METJet], 
-                                                    "phi": corrT1METJet_phi_noMuRaw[mask_corrT1METJet]})
-            corrT1METJet_p2D_noMuL1 = vector.zip({"rho": corrT1METJet_pt_noMuL1[mask_corrT1METJet], 
-                                                "phi": corrT1METJet_phi_noMuRaw[mask_corrT1METJet]})
-            # Deltas
-            jet_p2D_corrTerMET = jet_p2D_noMuL1L2L3 - jet_p2D_noMuL1
-            corrT1METJet_p2D_corrTerMET = corrT1METJet_p2D_noMuL1L2L3 - corrT1METJet_p2D_noMuL1
-
-            # Summing vectors in Cartesian coordinates
-            jet_p2D_corrTerMET_sum = vector.zip(
-                {
-                    "x": ak.sum(jet_p2D_corrTerMET.x, axis=1),
-                    "y": ak.sum(jet_p2D_corrTerMET.y, axis=1),
-                }
-            )
-            met_final = met_final - jet_p2D_corrTerMET_sum
+            # The jets are re-read from the events in every pass, but each term is recomputed
+            # only if its inputs changed (see _sum_if_changed).
+            jet_sum = self._sum_if_changed(
+                "jet", events[self.jet_collection], self._jet_term_fields, self._jet_term)
+            met_final = met_final - jet_sum
             if self.store_components:
-                components["delta_jet_px"] = jet_p2D_corrTerMET_sum.x
-                components["delta_jet_py"] = jet_p2D_corrTerMET_sum.y
+                components["delta_jet_px"] = jet_sum.x
+                components["delta_jet_py"] = jet_sum.y
 
             # Do the same for the corrT1METJet part
-            corrT1METJet_p2D_corrTerMET_sum = vector.zip(
-                {
-                    "x": ak.sum(corrT1METJet_p2D_corrTerMET.x, axis=1),
-                    "y": ak.sum(corrT1METJet_p2D_corrTerMET.y, axis=1),
-                }
-            )
-            met_final = met_final - corrT1METJet_p2D_corrTerMET_sum
+            lowpt_sum = self._sum_if_changed(
+                "lowpt", events[self.corrT1METJet_branch], self._corrT1METJet_term_fields,
+                self._corrT1METJet_term)
+            met_final = met_final - lowpt_sum
             if self.store_components:
-                components["delta_lowpt_px"] = corrT1METJet_p2D_corrTerMET_sum.x
-                components["delta_lowpt_py"] = corrT1METJet_p2D_corrTerMET_sum.y
+                components["delta_lowpt_px"] = lowpt_sum.x
+                components["delta_lowpt_py"] = lowpt_sum.y
 
         # Now include electron and muon corrections if they are in the original columns
         # This means that they have been corrected.
-        if self.propagate_leptons and "Electron.pt" in orig_colls:
-            ele_p2D = vector.zip({"rho": orig_colls["Electron.pt"], 
-                                  "phi": events["Electron"]["phi"]})
-            ele_p2D_calib = vector.zip({"rho": events["Electron"]["pt"], 
-                                        "phi": events["Electron"]["phi"]})
-            ele_p2D_delta = ele_p2D_calib - ele_p2D
-            ele_p2D_delta_sum = vector.zip(
-                { "x": ak.sum(ele_p2D_delta.x, axis=1),
-                    "y": ak.sum(ele_p2D_delta.y, axis=1),
-                }
-            )
-            met_final = met_final - ele_p2D_delta_sum
-            if self.store_components:
-                components["delta_electron_px"] = ele_p2D_delta_sum.x
-                components["delta_electron_py"] = ele_p2D_delta_sum.y
-        
-        if self.propagate_leptons and "Muon.pt" in orig_colls:
-            mu_p2D = vector.zip({"rho": orig_colls["Muon.pt"], 
-                                  "phi": events["Muon"]["phi"]})
-            mu_p2D_calib = vector.zip({"rho": events["Muon"]["pt"], 
-                                        "phi": events["Muon"]["phi"]})
-            mu_p2D_delta = mu_p2D_calib - mu_p2D
-            mu_p2D_delta_sum = vector.zip(
-                { "x": ak.sum(mu_p2D_delta.x, axis=1),
-                  "y": ak.sum(mu_p2D_delta.y, axis=1),
-                }
-            )
-            met_final = met_final - mu_p2D_delta_sum
-            if self.store_components:
-                components["delta_muon_px"] = mu_p2D_delta_sum.x
-                components["delta_muon_py"] = mu_p2D_delta_sum.y
+        if self.propagate_leptons:
+            for kind, collection in (("electron", "Electron"), ("muon", "Muon")):
+                if f"{collection}.pt" not in orig_colls:
+                    continue
+                leptons = ak.zip({"pt_orig": orig_colls[f"{collection}.pt"],
+                                  "pt": events[collection]["pt"],
+                                  "phi": events[collection]["phi"]})
+                lepton_sum = self._sum_if_changed(
+                    kind, leptons, ("pt", "pt_orig", "phi"), self._lepton_term)
+                met_final = met_final - lepton_sum
+                if self.store_components:
+                    components[f"delta_{kind}_px"] = lepton_sum.x
+                    components[f"delta_{kind}_py"] = lepton_sum.y
         # Check for the unclustered energy variation 
         # It is taken from the PuppiMET collection and reapplied
         if variation in ["unclust_EnUp", "unclust_EnDown"]:
