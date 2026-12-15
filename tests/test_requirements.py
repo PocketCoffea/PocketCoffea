@@ -44,3 +44,18 @@ def test_classifiers_describe_the_package():
     # XRootD has no Windows wheels: not OS independent
     assert "Operating System :: OS Independent" not in classifiers
     assert "Development Status :: 1 - Planning" not in classifiers
+
+
+def _requirement(name):
+    matches = [r for r in REQUIREMENTS if r.name.lower() == name.lower()]
+    assert len(matches) == 1, f"{name} listed {len(matches)} times in requirements.txt"
+    return matches[0]
+
+
+def test_mplhep_below_1():
+    # The plotting code calls mplhep.exp_cms.lumitext, mplhep.plot.ylow and
+    # mplhep.plot.yscale_legend, which mplhep 1.0 removed (issue #511). Lift the bound
+    # together with the move to mplhep 1 (pull request #513).
+    spec = _requirement("mplhep").specifier
+    assert spec.contains("0.4.1")
+    assert not spec.contains("1.0.0")
