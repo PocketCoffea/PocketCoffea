@@ -196,6 +196,7 @@ The scripts create:
 
 ```python
 # Using the enhanced utilities for custom workflows
+from coffea.util import load
 from pocket_coffea.utils.cutflow_utils import (
     plot_cutflow_from_output, 
     aggregate_by_sample, 

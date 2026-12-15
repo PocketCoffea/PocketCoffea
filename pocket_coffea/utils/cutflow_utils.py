@@ -204,6 +204,7 @@ def plot_sample_cutflow(sample: str, sample_data: Dict, year: str, categories: L
         color = CMS_ORANGE
     
     saved_files = []
+    os.makedirs(output_dir, exist_ok=True)
     
     # Helper function to create a single plot
     def create_plot(include_ratio=False):
