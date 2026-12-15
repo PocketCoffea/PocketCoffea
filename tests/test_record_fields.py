@@ -15,7 +15,10 @@ def _events(lazy=False):
     events = ak.Array({
         "event": [1, 2, 3, 4],
         "Jet": ak.zip({"pt": [[50., 40.], [], [30.], [60., 20., 10.]],
-                       "eta": [[0.1, 0.2], [], [0.3], [0.4, 0.5, 0.6]]}, with_name="PtEtaPhiMLorentzVector"),
+                       "eta": [[0.1, 0.2], [], [0.3], [0.4, 0.5, 0.6]],
+                       # a full vector: coffea's vector behaviors refuse one without phi and mass
+                       "phi": [[0., 1.], [], [2.], [3., -1., -2.]],
+                       "mass": [[5., 4.], [], [3.], [6., 2., 1.]]}, with_name="PtEtaPhiMLorentzVector"),
         "Electron": ak.zip({"pt": [[10.], [20., 5.], [], [7.]], "eta": [[1.], [2., 0.], [], [0.]]}),
         "MET": ak.zip({"pt": [1., 2., 3., 4.], "phi": [0., 1., 2., 3.]}),
     })
@@ -67,7 +70,7 @@ def test_set_fields_same_as_one_by_one(case, lazy):
 def test_with_fields_does_not_modify_the_input():
     jets = _events().Jet
     out = with_fields(jets, {"pt": jets.pt * 2, "mass": jets.pt})
-    assert jets.fields == ["pt", "eta"] and ak.to_list(jets) == ak.to_list(_events().Jet)
+    assert jets.fields == ["pt", "eta", "phi", "mass"] and ak.to_list(jets) == ak.to_list(_events().Jet)
     expected = ak.with_field(ak.with_field(jets, jets.pt * 2, "pt"), jets.pt, "mass")
     _assert_same(out, expected)
     assert out.layout.content.parameter("__record__") == "PtEtaPhiMLorentzVector"
