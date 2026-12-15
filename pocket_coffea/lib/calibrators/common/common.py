@@ -10,7 +10,7 @@ from pocket_coffea.lib.leptons import (
     get_ele_scaled_etdependent, 
     get_ele_smeared_etdependent
     )
-from pocket_coffea.utils.utils import get_random_seed, get_nano_version
+from pocket_coffea.utils.utils import get_nano_version
 import copy
 from omegaconf import OmegaConf
 from pocket_coffea.lib.muon_scale_and_resolution import pt_scale, pt_resol, pt_scale_var, pt_resol_var
@@ -877,7 +877,6 @@ class ElectronsScaleCalibrator(Calibrator):
         # initialize the calibrator
         if not self.enabled:
             return
-        seed = get_random_seed(events.metadata, salt="ElectronScaleCalibrator")
         self.electrons = ak.with_field(events.Electron,
                                        events["Electron"]["deltaEtaSC"] + events["Electron"]["eta"],
                                        "etaSC")
@@ -887,13 +886,17 @@ class ElectronsScaleCalibrator(Calibrator):
             if self.et_dependent:
                 self.smeared_pt = get_ele_smeared_etdependent(self.electrons, self.ssfile, 
                                                              self.correction_name.smear, 
-                                                             isMC=True, only_nominal=False, seed=seed)
+                                                             isMC=True, only_nominal=False,
+                                                             event=events["event"],
+                                                             luminosity_block=events["luminosityBlock"])
                 self.scaled_pt = get_ele_scaled_etdependent(self.electrons, self.ssfile, 
                                                            self.correction_name.scale, self.correction_name.smear,
                                                            isMC=True, runNr=events["run"], year=self.year)
             else:
                 self.smeared_pt = get_ele_smeared(self.electrons, self.ssfile, self.correction_name.smear,
-                                                isMC=True, only_nominal=False, seed=seed)
+                                                isMC=True, only_nominal=False,
+                                                event=events["event"],
+                                                luminosity_block=events["luminosityBlock"])
                 # Also get the scale variations, without scaling the nominal
                 self.scaled_pt = get_ele_scaled(self.electrons, self.ssfile, self.correction_name.scale,
                                                 isMC=True, runNr=events["run"])

@@ -2,6 +2,7 @@ import awkward as ak
 import numpy as np
 import correctionlib
 from pocket_coffea.lib.correction_cache import load_correction_set
+from pocket_coffea.lib.object_random import object_normal
 
 from pocket_coffea.lib.jets import jets_in_original_order
 
@@ -105,9 +106,14 @@ def get_ele_scaled(ele, json_scale, correction_name, isMC, runNr):
     
 
 
-def get_ele_smeared_etdependent(mc_ele, jsonFileName, correction_name, isMC, only_nominal=True, seed=125):
+def get_ele_smeared_etdependent(mc_ele, jsonFileName, correction_name, isMC, only_nominal=True, *,
+                                event, luminosity_block):
     '''
     From example: https://gitlab.cern.ch/cms-analysis-metadata/EGM/examples/-/blob/latest/egmScaleAndSmearingExample.py
+
+    The normal number of each electron is drawn from its event number, luminosity block,
+    supercluster eta and phi (``object_random.object_normal``), so it does not depend on the
+    chunk, the file or the other electrons. The up and down variations reuse it.
     '''
     if not isMC:
         return
@@ -119,14 +125,14 @@ def get_ele_smeared_etdependent(mc_ele, jsonFileName, correction_name, isMC, onl
     ele_energy_flat = ak.flatten(mc_ele.energy)
     ele_energyErr_flat = ak.flatten(mc_ele["energyErr"])
     ele_counts = ak.num(mc_ele["pt"])
-    rng = np.random.default_rng(seed=seed)
     smear = evaluator_smearing.evaluate(
         "smear",
         ele_pt_flat,
         ele_r9_flat,
         ele_eta_flat,
     )
-    rnd_samples = rng.normal(loc=0., scale=1., size=len(ele_pt_flat))
+    rnd_samples = object_normal(event, luminosity_block, mc_ele["etaSC"], mc_ele["phi"],
+                                stream="electron_smearing")
     smearing = 1 + smear * rnd_samples
     mc_ele_pt_corrected_nom = ak.unflatten(smearing * ele_pt_flat, counts=ele_counts)
 
@@ -177,7 +183,10 @@ def get_ele_smeared_etdependent(mc_ele, jsonFileName, correction_name, isMC, onl
         }
 
 
-def get_ele_smeared(mc_ele, jsonFileName,correction_name, isMC, only_nominal=True, seed=125):
+def get_ele_smeared(mc_ele, jsonFileName,correction_name, isMC, only_nominal=True, *,
+                    event, luminosity_block):
+    '''The normal number of each electron is drawn as in ``get_ele_smeared_etdependent``;
+    the up and down variations reuse it.'''
     if not isMC:
         return
     evaluator = load_correction_set(jsonFileName)
@@ -186,13 +195,14 @@ def get_ele_smeared(mc_ele, jsonFileName,correction_name, isMC, only_nominal=Tru
     ele_r9_flat = ak.flatten(mc_ele["r9"])
     ele_pt_flat = ak.flatten(mc_ele["pt"])
     ele_counts = ak.num(mc_ele["pt"])
-    rng = np.random.default_rng(seed=seed)
+    rnd_samples = object_normal(event, luminosity_block, mc_ele["etaSC"], mc_ele["phi"],
+                                stream="electron_smearing")
     rho = evaluator_smearing.evaluate(
         "rho",
         ele_eta_flat,
         ele_r9_flat
     )
-    smearing = rng.normal(loc=1., scale=rho)
+    smearing = 1 + rho * rnd_samples
     mc_ele_pt_corrected_nom = ak.unflatten(smearing * ele_pt_flat, counts=ele_counts)
 
     if only_nominal:
@@ -203,8 +213,8 @@ def get_ele_smeared(mc_ele, jsonFileName,correction_name, isMC, only_nominal=Tru
             ele_eta_flat, 
             ele_r9_flat
         )
-        smearing_up = rng.normal(loc=1., scale=rho + unc_rho)
-        smearing_down = rng.normal(loc=1., scale=rho - unc_rho)
+        smearing_up = 1 + (rho + unc_rho) * rnd_samples
+        smearing_down = 1 + (rho - unc_rho) * rnd_samples
         mc_ele_pt_up = ak.unflatten(smearing_up * ele_pt_flat, counts=ele_counts)
         mc_ele_pt_down = ak.unflatten(smearing_down * ele_pt_flat, counts=ele_counts)
         return {"nominal": mc_ele_pt_corrected_nom,
