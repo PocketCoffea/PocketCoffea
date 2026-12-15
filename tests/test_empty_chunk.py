@@ -6,6 +6,7 @@ stop before it reads any branch.
 """
 from types import SimpleNamespace
 
+import awkward as ak
 import numpy as np
 import pytest
 import uproot
@@ -41,8 +42,8 @@ def _make_processor(fileset):
     return proc
 
 
-@pytest.mark.parametrize("is_mc", [True, False])
-def test_empty_events_tree(tmp_path, is_mc):
+@pytest.mark.parametrize("is_mc,is_skim", [(True, False), (True, True), (False, False)])
+def test_empty_events_tree(tmp_path, is_mc, is_skim):
     fname = str(tmp_path / "empty_nano.root")
     with uproot.recreate(fname) as f:
         # Only bookkeeping branches, as in the real empty files
@@ -52,6 +53,8 @@ def test_empty_events_tree(tmp_path, is_mc):
 
     meta = {"sample": "S", "year": "2023_preBPix", "isMC": str(is_mc), "nano_version": 12}
     meta.update({"xsec": "1.0"} if is_mc else {"era": "C"})
+    if is_skim:
+        meta["isSkim"] = "True"
     fileset = {"D": {"files": [fname], "metadata": meta}}
 
     run = processor.Runner(executor=processor.IterativeExecutor(),
@@ -64,5 +67,12 @@ def test_empty_events_tree(tmp_path, is_mc):
     if is_mc:
         assert out["sum_genweights"]["D"] == 0.
         assert out["sum_signOf_genweights"]["D"] == 0.
+        # The types of a chunk with events (float32 genWeight in NanoAOD), so that
+        # merge-outputs does not see a type mismatch between job outputs
+        genweight = ak.Array(np.ones(3, dtype=np.float32))
+        rescale = np.ones(3)  # skimRescaleGenWeight
+        expected = ak.sum(rescale * genweight) if is_skim else ak.sum(genweight)
+        assert type(out["sum_genweights"]["D"]) is type(expected)
+        assert type(out["sum_signOf_genweights"]["D"]) is type(ak.sum(np.sign(genweight)))
     else:
         assert out["sum_genweights"] == {}
