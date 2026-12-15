@@ -386,12 +386,15 @@ class HistManager:
         if metadata is None:
             metadata = events.metadata
 
-        # Preload full-sample weights for all categories (MC and data)
+        # Preload full-sample weights for all categories (MC and data).
+        # The categories without weights of their own share the same inclusive arrays:
+        # one copy per category would grow as events x variations x categories.
         weights = {}
+        shared_weights = {}
         for category in self.available_categories:
             weights[category] = get_weights_by_cat_var(
                 self.available_weights_variations_bycat[category],
-                self.weights_manager, category, shape_variation,
+                self.weights_manager, category, shape_variation, shared=shared_weights,
             )
 
         # Preload subsample-specific weights.
@@ -405,11 +408,13 @@ class HistManager:
         if self.has_subsamples:
             for subsample in self.subsamples:
                 weights_sub[subsample] = {}
+                shared_weights_sub = {}
                 for category in self.available_categories:
                     avail = set(self.available_weights_variations_bysubsample_bycat[subsample][category]) | {"nominal"}
                     weights_sub[subsample][category] = get_weights_by_cat_var_subsample(
                         avail, self.weights_manager,
                         self.sample + "__" + subsample, category, shape_variation,
+                        shared=shared_weights_sub,
                     )
 
         # Cleaning the per-shape-variation caches between calls.
