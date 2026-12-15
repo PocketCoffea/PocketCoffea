@@ -25,6 +25,7 @@ from ..utils.skim import uproot_writeable, copy_file, apply_skim_sumgenweights_o
 from ..utils.utils import dump_ak_array
 from ..utils.metadata import to_bool, resolve_chunk_metadata
 from ..lib.delayed_eval import DelayedEvalBranchManager
+from ..lib.triggers import record_missing_triggers, report_missing_triggers
 
 from ..utils.configurator import Configurator
 
@@ -812,6 +813,18 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
 
 
     def process(self, events: ak.Array):
+        '''Process one chunk (see `process_chunk`), recording the trigger paths that
+        the trigger selections skip because they are not in the input file in
+        `output["missing_triggers"][dataset]`.
+        '''
+        with record_missing_triggers() as missing_triggers:
+            output = self.process_chunk(events)
+        if missing_triggers and isinstance(output, dict):
+            output.setdefault("missing_triggers", {}).setdefault(
+                self._dataset, set()).update(missing_triggers)
+        return output
+
+    def process_chunk(self, events: ak.Array):
         '''
         This function get called by Coffea on each chunk of NanoAOD file.
         The processing steps of PocketCoffea are defined in this function.
@@ -1122,6 +1135,8 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         To add additional customatizaion redefine the `postprocessing` function,
         but remember to include a super().postprocess() call.
         '''
+
+        report_missing_triggers(accumulator)
 
         if not self.cfg.do_postprocessing:
             return accumulator
