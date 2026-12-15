@@ -42,6 +42,9 @@ def _install_fake_root():
         def Write(self):
             pass
 
+        def GetEntries(self):
+            return 0
+
     class _Chain:
         def Add(self, f):
             pass
@@ -50,6 +53,9 @@ def _install_fake_root():
             return _Tree()
 
     class _File:
+        def IsZombie(self):
+            return False
+
         def Close(self):
             pass
 
