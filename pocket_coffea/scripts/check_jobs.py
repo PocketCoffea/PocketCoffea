@@ -30,7 +30,9 @@ from rich.table import Table
 from pocket_coffea.executors.executors_manual_jobs import render_condor_submit
 from pocket_coffea.utils.htcondor_queue import next_queue
 from pocket_coffea.utils.job_logs import find_job_input_failure, last_lines, latest_job_logs
-from pocket_coffea.utils.job_progress import aggregate_by_group, load_job_to_group_map, render_progress_bar
+from pocket_coffea.utils.job_progress import (
+    aggregate_by_group, format_pct_done, load_job_to_group_map, render_progress_bar,
+)
 from pocket_coffea.utils.job_split import save_jobs_config, split_fileset
 from pocket_coffea.utils.network import get_proxy_path
 from pocket_coffea.utils.rucio import get_xrootd_sites_map, get_rucio_client
@@ -358,10 +360,7 @@ def get_progress_table(group_counts, label, multi_sample_overlap=False, bar_widt
 
     rows = sorted(group_counts.items(), key=lambda kv: (kv[1]["pct_done"], kv[0]))
     for name, counts in rows:
-        pct = f"{counts['pct_done']:.1f}%" if counts["total"] else "n/a"
-        pct_style = "green" if counts["pct_done"] >= 99.5 else (
-            "yellow" if counts["pct_done"] >= 50 else "red"
-        )
+        pct, pct_style = format_pct_done(counts)
         table.add_row(
             name,
             str(counts["total"]),
