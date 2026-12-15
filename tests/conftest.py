@@ -1,6 +1,7 @@
 import pytest
 import uproot
 from tests.utils import XROOTD_TIMEOUT
+from tests.file_cache import ENV_VAR, install_from_environment
 
 from pocket_coffea.lib.calibrators.calibrator import Calibrator
 from pocket_coffea.lib.weights.weights import WeightWrapper
@@ -36,3 +37,37 @@ def _restore_class_registries():
     for registry, content in zip(registries, saved):
         registry.clear()
         registry.update(content)
+
+
+# With PC_TEST_FILE_CACHE set, read the input files from a local copy or another XRootD
+# server (see tests/file_cache.py)
+FILE_CACHE = install_from_environment()
+
+
+def pytest_sessionfinish(session):
+    # In an xdist worker, hand the cache statistics to the controller
+    workeroutput = getattr(session.config, "workeroutput", None)
+    if FILE_CACHE is not None and workeroutput is not None:
+        workeroutput["file_cache_hits"] = sorted(FILE_CACHE.hits)
+        workeroutput["file_cache_misses"] = sorted(FILE_CACHE.misses)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error):
+    # xdist controller: collect the statistics of each worker
+    workeroutput = getattr(node, "workeroutput", {})
+    if FILE_CACHE is not None:
+        FILE_CACHE.hits.update(workeroutput.get("file_cache_hits", ()))
+        FILE_CACHE.misses.update(workeroutput.get("file_cache_misses", ()))
+
+
+def pytest_terminal_summary(terminalreporter):
+    if FILE_CACHE is None:
+        return
+    misses = sorted(FILE_CACHE.misses - FILE_CACHE.hits)
+    terminalreporter.write_sep("-", f"{ENV_VAR}={FILE_CACHE.location}")
+    terminalreporter.write_line(
+        f"{len(FILE_CACHE.hits)} input files read from there, {len(misses)} from their original URL"
+    )
+    for url in misses:
+        terminalreporter.write_line(f"  not redirected: {url}")
