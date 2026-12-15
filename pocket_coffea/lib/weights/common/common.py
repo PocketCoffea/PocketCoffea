@@ -143,6 +143,45 @@ SF_PSWeight_fsr = WeightLambda.wrap_func(
     )
 
 
+def sf_lhe_scale_central(events, ref_index=4):
+    """Reweight each event from the generator central QCD scale to the central
+    scale of the LHE reweighting card.
+
+    NanoAOD stores LHEScaleWeight = w_var / w_orig, with w_orig = LHEWeight_originalXWGTUP,
+    and genWeight = w_orig * (scale weight of the generator central scale).
+    For standard samples the generator central scale is the card's central scale
+    (LHEScaleWeight[4] == 1 and genWeight == LHEWeight_originalXWGTUP), so the factor is 1.
+    If a sample was generated with a different central scale than the one the
+    reweighting card was built around (e.g. the Run 3 4FS ttbb samples TTBB-TTto*, generated
+    with muF x 2 while the card is centred on the Run 2 muF, so that genWeight corresponds to
+    LHEScaleWeight[5]), this weight moves the nominal to the card's central scale:
+
+        factor = LHEScaleWeight[ref_index] * LHEWeight_originalXWGTUP / genWeight
+
+    With this nominal, the standard scale variations (sf_qcd_renorm_scale / sf_qcd_factor_scale,
+    ratios to LHEScaleWeight[4]) are the correct variations around it.
+    Events without exactly 9 LHEScaleWeight entries, or with genWeight == 0, get factor 1.
+
+    Note: the normalisation (sum_genweights) is not changed by this weight, so the total
+    yield of the sample changes by the average factor. Apply it only to the samples
+    that need it (by sample in the weights configuration).
+    """
+    w = events.LHEScaleWeight
+    gen = events.genWeight
+    ok = (ak.num(w, axis=1) == 9) & (gen != 0)
+    w = ak.fill_none(ak.pad_none(w, 9, axis=1)[:, ref_index], 1.0)
+    den = ak.where(gen != 0, gen, 1.0)
+    return ak.where(ok, w * events.LHEWeight.originalXWGTUP / den, 1.0)
+
+
+SF_LHE_scale_central = WeightLambda.wrap_func(
+    name="sf_lhe_scale_central",
+    function=lambda params, metadata, events, size, shape_variations:
+        sf_lhe_scale_central(events),
+    has_variations=False
+    )
+
+
 SF_pho_pxseed = WeightLambda.wrap_func(
     name="sf_pho_pxseed",
     function=lambda params, metadata, events, size, shape_variations:
@@ -358,7 +397,8 @@ common_weights = [
     SF_ctag_calib,
     SF_jet_puId,
     SF_PSWeight_isr,
-    SF_PSWeight_fsr
+    SF_PSWeight_fsr,
+    SF_LHE_scale_central,
 ]
 
 
