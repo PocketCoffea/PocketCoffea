@@ -14,9 +14,11 @@ SHAPE = "AK4PFPuppi_JES_TotalUp"
 
 
 def _manager(weights, year="y", params=None):
-    """Every weight is applied inclusively and, again, in the category "cat"."""
+    """Every weight is applied in the two categories "cat" and "cat2" (and not inclusively), so the
+    two categories' Weights objects receive the same cached WeightData."""
     names = [w.name for w in weights]
-    conf = {"inclusive": names, "is_split_bycat": True, "bycategory": {"cat": names}, "by_subsample": {}}
+    conf = {"inclusive": [], "is_split_bycat": True, "bycategory": {"cat": names, "cat2": names},
+            "by_subsample": {}}
     return WeightsManager(params, conf, weights,
                           {"sample": "smp", "dataset": "d", "year": year, "isMC": True})
 
@@ -37,18 +39,18 @@ def test_custom_weight_has_modifiers_only_in_the_nominal_pass(weight, modifier):
     wm = _manager([weight])
 
     wm.compute(events, N, "nominal")
-    for category, nominal in ((None, NOM), ("cat", NOM * NOM)):
-        np.testing.assert_array_equal(wm.get_weight(category), nominal)
-    np.testing.assert_allclose(wm.get_weight(modifier=modifier), UP)
-    # The category has its own copy of the variation: dividing the inclusive one did not change it
-    np.testing.assert_allclose(wm._weightsByCat["cat"].weight(modifier), UP)
+    for category in ("cat", "cat2"):
+        np.testing.assert_array_equal(wm.get_weight(category), NOM)
+    np.testing.assert_allclose(wm.get_weight("cat", modifier=modifier), UP)
+    # Each category has its own copy of the variation: dividing the one of "cat" did not change it
+    np.testing.assert_allclose(wm._weightsByCat["cat2"].weight(modifier), UP)
 
     wm.compute(events, N, SHAPE)
-    for category, nominal in ((None, NOM), ("cat", NOM * NOM)):
-        np.testing.assert_array_equal(wm.get_weight(category), nominal)
-    assert not wm._weightsIncl.variations and not wm._weightsByCat["cat"].variations
+    for category in ("cat", "cat2"):
+        np.testing.assert_array_equal(wm.get_weight(category), NOM)
+        assert not wm._weightsByCat[category].variations
     with pytest.raises(ValueError, match="not available"):
-        wm.get_weight(modifier=modifier)
+        wm.get_weight("cat", modifier=modifier)
 
     # coffea divides the variations in place: not those of the events
     np.testing.assert_array_equal(events.up, UP)
@@ -132,13 +134,13 @@ def test_common_weight_evaluates_no_variation_in_shape_passes(params, weight, ye
     events = _events()
 
     wm.compute(events, N, "nominal")
-    nominal = wm.get_weight()
+    nominal = wm.get_weight("cat")
     assert not np.allclose(nominal, 1)
-    assert wm._weightsIncl.variations == {f"{weight.name}Up", f"{weight.name}Down"}
-    assert not np.allclose(wm.get_weight(modifier=f"{weight.name}Up"), nominal)
+    assert wm._weightsByCat["cat"].variations == {f"{weight.name}Up", f"{weight.name}Down"}
+    assert not np.allclose(wm.get_weight("cat", modifier=f"{weight.name}Up"), nominal)
     assert any(args & VARIED for args in log)
 
     log.clear()
     wm.compute(events, N, SHAPE)
-    np.testing.assert_array_equal(wm.get_weight(), nominal)
+    np.testing.assert_array_equal(wm.get_weight("cat"), nominal)
     assert log and not any(args & VARIED for args in log)
