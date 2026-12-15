@@ -213,24 +213,8 @@ def test_subsamples_and_weights_splitbysubsamples(base_path: Path, monkeypatch: 
 def test_subsamples_wrong1(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory):
     monkeypatch.chdir(base_path / "test_subsamples" )
     outputdir = tmp_path_factory.mktemp("test_categorization_subsamples_wrong1")
-    config = load_config("config_weights_and_subsamples_wrong1.py", save_config=True, outputdir=outputdir)
-
-    run_options = defaults.get_default_run_options()["general"]
-    run_options["limit-files"] = 1
-    run_options["limit-chunks"] = 1
-    run_options["chunksize"] = 200
-    config.filter_dataset(run_options["limit-files"])
-
-    executor_factory = executors_lib.get_executor_factory("iterative",
-                                                          run_options=run_options,                                                          outputdir=outputdir)
-
-    executor = executor_factory.get()
-
-    run = Runner(
-        executor=executor,
-        xrootdtimeout=XROOTD_TIMEOUT,
-        chunksize=run_options["chunksize"],
-        maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
-        format="root"
-    )
+    # sf_custom_E is in common.inclusive and again in the inclusive weights of
+    # the subsample TTTo2L2Nu__ele: it would be applied twice, so the
+    # configuration is refused when it is loaded.
+    with pytest.raises(ValueError, match=r"'sf_custom_E'.*subsample 'TTTo2L2Nu__ele'"):
+        load_config("config_weights_and_subsamples_wrong1.py", save_config=False, outputdir=outputdir)

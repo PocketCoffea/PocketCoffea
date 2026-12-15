@@ -267,7 +267,7 @@ cfg = Configurator(
             "inclusive": ["genWeight", "lumi", "XS", "pileup"],
         },
         "bysample": {
-            # Original sample weights (applied to all subsamples if not overridden)
+            # Original sample weights (applied to all its subsamples too)
             "TTToSemiLeptonic": {
                 "inclusive": ["sf_btag", "sf_jet_puId"],
             },
@@ -322,6 +322,12 @@ Subsample-specific configurations are particularly useful for:
 
 :::{warning}
 When configuring weights and variations for subsamples, ensure that the subsample name exactly matches the automatically generated name format: `{original_sample}__{subsample_suffix}`.
+:::
+
+:::{note}
+Subsample weights multiply the weights of the original sample, they do not replace them. A weight already applied to
+the original sample (through `common` or `bysample.<sample>`) cannot be listed again for one of its subsamples: the
+Configurator refuses it, since it would be applied twice.
 :::
 
 
@@ -789,6 +795,12 @@ cfg = Configurator(
 To reduce boilerplate configuration the weights are specified following a `decision-tree` style and applied in a hierarchical fashion. 
 Weights can be assigned to all samples (`common` key), inclusively or by category.
 Weights can also be assigned to specific samples, again inclusively or in specific categories.
+The weight of an event is the product of every list that applies to it: `common.inclusive`,
+`common.bycategory[<category>]`, `bysample.<sample>.inclusive` and `bysample.<sample>.bycategory[<category>]`,
+and for a subsample also `bysample.<subsample>.inclusive` and `bysample.<subsample>.bycategory[<category>]`.
+A weight must therefore appear in only one of these lists: the Configurator raises an error naming the weight and the
+sample if, for example, `pileup` is in `common.inclusive` and again in `bysample.TTToSemiLeptonic.inclusive`, since it
+would otherwise be applied twice. The same weight can be listed for different categories or different samples.
 
 The available weights for a configuration are defined by the **weights_classes** passed to the Configurator. The
 framework implements a set of common weights definitions: if the `weights_classes` argument is not passed, the common

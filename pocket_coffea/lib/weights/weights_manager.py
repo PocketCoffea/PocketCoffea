@@ -10,6 +10,54 @@ from coffea.analysis_tools import Weights
 from .weights import WeightData, WeightDataMultiVariation
 
 
+def check_duplicate_weights(sample, weights_conf):
+    '''Raise a ValueError if a weight would be applied twice to the events of `sample`.
+
+    The weight of an event of `sample` in category `cat` is the product of the
+    sample's inclusive weights and its `bycategory[cat]` weights; for a subsample
+    the subsample's inclusive and `bycategory[cat]` weights multiply that too.
+    A weight listed in two of those places (e.g. in `common.inclusive` and in
+    `bysample.<sample>.inclusive`) would be multiplied in twice, and its
+    variations shifted twice.
+    '''
+    def _first_duplicate(places):
+        seen = {}
+        for place, weights in places:
+            for w in weights:
+                if w in seen:
+                    return w, seen[w], place
+                seen[w] = place
+        return None
+
+    def _check(name, places_incl, bycat_groups):
+        cats = set()
+        for _, bycat in bycat_groups:
+            cats.update(bycat.keys())
+        combinations = [places_incl] + [
+            places_incl + [(f"{label}[{cat!r}]", bycat.get(cat, [])) for label, bycat in bycat_groups]
+            for cat in sorted(cats)
+        ]
+        for places in combinations:
+            dup = _first_duplicate(places)
+            if dup is not None:
+                w, first, second = dup
+                raise ValueError(
+                    f"Weight '{w}' is applied twice to {name}: in {first} and in {second}. "
+                    "Each weight must appear only once among the inclusive and by-category "
+                    "weights (common and bysample) that apply to a sample."
+                )
+
+    places_incl = [("its inclusive weights", weights_conf["inclusive"])]
+    bycat_groups = [("its bycategory weights", weights_conf["bycategory"])]
+    _check(f"sample '{sample}'", places_incl, bycat_groups)
+    for sub, sub_conf in weights_conf.get("by_subsample", {}).items():
+        _check(
+            f"subsample '{sub}' of sample '{sample}'",
+            places_incl + [("the subsample's inclusive weights", sub_conf["inclusive"])],
+            bycat_groups + [("the subsample's bycategory weights", sub_conf["bycategory"])],
+        )
+
+
 class WeightsManager:
     '''
     The WeightManager class handles the
@@ -41,6 +89,7 @@ class WeightsManager:
         self._dataset = metadata["dataset"]
         self._year = metadata["year"]
         self._isMC = metadata["isMC"]
+        check_duplicate_weights(self._sample, weightsConf)
         self.weightsConf = weightsConf
         self.weightsConf_subsamples = weightsConf["by_subsample"]
         self.has_subsamples = len(self.weightsConf_subsamples) > 0
