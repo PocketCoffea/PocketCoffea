@@ -5,7 +5,10 @@ import pytest
 
 from pocket_coffea.lib.calibrators.calibrator import Calibrator
 from pocket_coffea.lib.calibrators.calibrators_manager import CalibratorsManager
-from pocket_coffea.utils.record_fields import set_fields, with_fields
+from pocket_coffea.utils.record_fields import _AWKWARD1, set_fields, with_fields
+
+# ak.virtual and the count of the record rebuilds exist only in awkward 1
+awkward1_only = pytest.mark.skipif(not _AWKWARD1, reason="awkward 1 internals")
 
 
 def _events(lazy=False):
@@ -52,7 +55,7 @@ CASES = {
 }
 
 
-@pytest.mark.parametrize("lazy", [False, True])
+@pytest.mark.parametrize("lazy", [False, pytest.param(True, marks=awkward1_only)])
 @pytest.mark.parametrize("case", CASES)
 def test_set_fields_same_as_one_by_one(case, lazy):
     expected, got = _events(lazy), _events(lazy)
@@ -65,7 +68,8 @@ def test_with_fields_does_not_modify_the_input():
     jets = _events().Jet
     out = with_fields(jets, {"pt": jets.pt * 2, "mass": jets.pt})
     assert jets.fields == ["pt", "eta"] and ak.to_list(jets) == ak.to_list(_events().Jet)
-    assert out.fields == ["eta", "pt", "mass"]
+    expected = ak.with_field(ak.with_field(jets, jets.pt * 2, "pt"), jets.pt, "mass")
+    _assert_same(out, expected)
     assert out.layout.content.parameter("__record__") == "PtEtaPhiMLorentzVector"
 
 
@@ -107,16 +111,17 @@ def test_calibration_loop(monkeypatch):
     events, original = _events(), _events()
     manager = CalibratorsManager([_Jets, _MET], events, {}, metadata={"isMC": True, "year": "2022_preEE"})
 
-    # count the rebuilds of the events record (each ak.with_field is one)
+    # count the rebuilds of the events record (each ak.with_field is one), with awkward 1
     rebuilt = []
-    broadcast_and_apply = ak._util.broadcast_and_apply
+    if _AWKWARD1:
+        broadcast_and_apply = ak._util.broadcast_and_apply
 
-    def spy(inputs, *args, **kwargs):
-        keys = inputs[0].keys() if hasattr(inputs[0], "keys") else []
-        rebuilt.append("Jet" in keys and "MET" in keys)
-        return broadcast_and_apply(inputs, *args, **kwargs)
+        def spy(inputs, *args, **kwargs):
+            keys = inputs[0].keys() if hasattr(inputs[0], "keys") else []
+            rebuilt.append("Jet" in keys and "MET" in keys)
+            return broadcast_and_apply(inputs, *args, **kwargs)
 
-    monkeypatch.setattr(ak._util, "broadcast_and_apply", spy)
+        monkeypatch.setattr(ak._util, "broadcast_and_apply", spy)
 
     passes = 0
     for variation, calibrated in manager.calibration_loop(events, variations_for_calibrators=["jets"]):
@@ -135,4 +140,5 @@ def test_calibration_loop(monkeypatch):
             assert ak.to_list(a) == ak.to_list(b)
     # the events record is rebuilt once per calibrator and once for the reset, not per field
     # (2 + 3 fields set, and reset, in each pass: 10 rebuilds per pass one by one)
-    assert sum(rebuilt) == passes * 3
+    if _AWKWARD1:
+        assert sum(rebuilt) == passes * 3

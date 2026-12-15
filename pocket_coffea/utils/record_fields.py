@@ -4,8 +4,13 @@ Every ``array[name] = value`` (and every ``ak.with_field``) rebuilds the record 
 fields, which takes milliseconds for the events or the jets whatever the number of events.
 Setting N fields one by one rebuilds it N times; the functions here rebuild it once and give
 the same result, including the order of the fields.
+
+Only with awkward 1: the batched version uses its internals. With awkward 2, where setting a
+field is about 15 times faster, the fields are set one by one with the public API.
 """
 import awkward as ak
+
+_AWKWARD1 = ak.__version__.startswith("1.")
 
 
 def with_fields(array, fields):
@@ -14,6 +19,10 @@ def with_fields(array, fields):
     ``array`` is not modified.
     """
     if not fields:
+        return array
+    if not _AWKWARD1:
+        for name, value in fields.items():
+            array = ak.with_field(array, value, name)
         return array
     values = list(fields.values())
     behavior = ak._util.behaviorof(array, *values)
@@ -50,6 +59,10 @@ def set_fields(array, values):
     A name is either a field (``"Jet"``) or a field of a nested record (``"Electron.pt"``).
     """
     if not values:
+        return
+    if not _AWKWARD1:
+        for name, value in values.items():
+            array[tuple(name.split(".")) if "." in name else name] = value
         return
     # top-level field -> [its value before the nested fields are set, nested fields to set]
     new = {}

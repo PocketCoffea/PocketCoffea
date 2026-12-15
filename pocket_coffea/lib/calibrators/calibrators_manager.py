@@ -119,9 +119,10 @@ class CalibratorsManager():
                     try:
                         # If the collection is not in the original collection, we store it
                         self.original_coll[col] = copy.copy(events[where])  # store soft link
-                    except ValueError:
-                        # This means that the column is not present in the events and it is created by the calibrator
-                        # and it is not a problem
+                    except (ValueError, IndexError):
+                        # The column is not present in the events (awkward 1 raises ValueError,
+                        # awkward 2 FieldNotFoundError, an IndexError): it is created by the
+                        # calibrator, and it is not a problem
                         pass
             # Replace the values, all at once: each assignment would rebuild the whole events
             # record. Done before the next calibrator, which can read the new values.
