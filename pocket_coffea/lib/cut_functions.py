@@ -180,9 +180,10 @@ def apply_event_flags(events, params, year, processor_params, sample, isMC, **kw
     Apply the event flags to the events
     '''
     mask = np.ones(len(events), dtype=bool)
-    flags = processor_params.event_flags[year]
+    # A new list: `+=` would extend the list of the parameters in place
+    flags = list(processor_params.event_flags[year])
     if not isMC:
-        flags += processor_params.event_flags_data[year]
+        flags += list(processor_params.event_flags_data[year])
     for flag in flags:
         mask &= getattr(events.Flag, flag).to_numpy()
         

@@ -52,3 +52,27 @@ def test_cut_hash_is_param_order_independent_and_numpy_safe():
     # A numpy-scalar param must not break hashing/id.
     c_np = Cut(name="z", params={"thr": np.float64(3.5)}, function=_f)
     assert isinstance(c_np.id, str)
+
+
+def test_event_flags_do_not_change_the_parameters():
+    from pocket_coffea.lib.cut_functions import apply_event_flags
+    from pocket_coffea.parameters import defaults
+
+    params = defaults.get_default_parameters()
+    mc_flags = list(params.event_flags["2018"])
+    data_flags = list(params.event_flags_data["2018"])
+    assert data_flags  # the data-only flags are what the bug appended
+
+    # Every flag passes, except the first data-only flag in the last event
+    all_flags = mc_flags + data_flags
+    flags = {f: np.ones(3, dtype=bool) for f in all_flags}
+    flags[data_flags[0]] = np.array([True, True, False])
+    events = ak.Array({"Flag": ak.zip(flags)})
+
+    for _ in range(3):
+        mask = apply_event_flags(events, {}, "2018", params, "DATA", isMC=False)
+        assert mask.tolist() == [True, True, False]
+    assert list(params.event_flags["2018"]) == mc_flags
+    assert list(params.event_flags_data["2018"]) == data_flags
+    # Simulation after data is cut on the simulation flags only
+    assert apply_event_flags(events, {}, "2018", params, "MC", isMC=True).tolist() == [True] * 3
