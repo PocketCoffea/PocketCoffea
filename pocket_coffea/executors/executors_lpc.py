@@ -10,6 +10,7 @@ from pocket_coffea.utils.network import check_port
 from pocket_coffea.parameters.dask_env import setup_dask
 from pocket_coffea.utils.configurator import Configurator
 from pocket_coffea.utils.rucio import get_xrootd_sites_map
+from pocket_coffea.utils.job_split import load_jobs_config
 import cloudpickle
 import yaml
 from copy import deepcopy
@@ -660,8 +661,7 @@ exit $RUNNER_RC
         if not os.path.exists(f"{self.jobs_dir}/jobs_config.yaml"):
             print("No jobs_config.yaml found. Exiting.")
             exit(1)
-        with open(f"{self.jobs_dir}/jobs_config.yaml") as f:
-            jobs_config = yaml.safe_load(f)
+        jobs_config = load_jobs_config(f"{self.jobs_dir}/jobs_config.yaml")
 
         if jobs_to_recreate == "auto":
             failedjobs = [f.replace(".failed","") for f in os.listdir(self.jobs_dir) if f.endswith(".failed")]

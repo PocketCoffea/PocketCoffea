@@ -3,8 +3,9 @@ breakdown. Kept dependency-free (stdlib only) so the aggregator can be
 unit-tested without importing the rucio / coffea stack that
 `scripts/check_jobs.py` pulls in at module load."""
 import os
-import yaml
 from collections import defaultdict
+
+from pocket_coffea.utils.job_split import load_jobs_config
 
 
 def load_job_to_group_map(jobs_folder):
@@ -22,8 +23,7 @@ def load_job_to_group_map(jobs_folder):
     yaml_path = os.path.join(str(jobs_folder), "jobs_config.yaml")
     if not os.path.isfile(yaml_path):
         return None, None
-    with open(yaml_path) as f:
-        cfg = yaml.safe_load(f)
+    cfg = load_jobs_config(yaml_path)
     sample_to_jobs = defaultdict(list)
     dataset_to_jobs = defaultdict(list)
     for job_name, job in (cfg.get("jobs_list") or {}).items():
