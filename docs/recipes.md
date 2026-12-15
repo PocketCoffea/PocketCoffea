@@ -1485,6 +1485,12 @@ Currently, the second solution is implemented only for the `condor@lxplus` execu
   * `merge-outputs`: Handles the merging per category automatically (no extra flag needed) if `--split-by-category` was passed to `runner`. This will produce `n_groups` merged outputs, containing mutually exclusive groups of categories.
   * `make-plots`: Pass `--split-by-category` flag to handle only the category-wise merged outputs.
 
+If the problem is the memory used by `make-plots` (not by the merge), write the merged output in
+the split format with `merge-outputs --split`, or convert an existing output with
+`pocket-coffea convert-output`. `make-plots` then loads one variable at a time. `split-output`
+also reads the split format and writes it with `--output-format split`. See
+[Low-memory plotting with the split output format](./plots.md#low-memory-plotting-with-the-split-output-format).
+
 ## Export columns (arrays)
 
 Besides histograms, PocketCoffea can export selected object fields as flat arrays
