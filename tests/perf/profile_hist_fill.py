@@ -35,11 +35,11 @@ import sys
 
 import numpy as np
 
-# Functions worth watching in the fill hot path. `inner` is the weights_cache wrapper
-# (called for every broadcast request); `mask_and_broadcast_weight` is the wrapped body,
-# so its call count is the number of actual broadcasts (i.e. cache misses).
-_WATCH = ("fill_histograms", "inner", "mask_and_broadcast_weight",
-          "get_masks", "ones_like", "flatten", "broadcast_arrays")
+# Functions worth watching in the fill hot path. `_to_flat_numpy` runs once per histogram
+# axis, `_object_selection` once per (collection, category, subsample), and `select_weight`
+# once per fill and weight.
+_WATCH = ("fill_histograms", "_to_flat_numpy", "_object_selection", "select_weight",
+          "get_masks", "flatten", "to_numpy")
 
 
 def run_and_profile(cfg_path, outdir, label, chunksize, limit_files, limit_chunks, save_output):
@@ -93,7 +93,6 @@ def _print_timing(profiler, label, cfg_path):
         if fn in agg:
             ncalls, tottime, cumtime = agg[fn]
             print(f"  {fn:30s} {ncalls:9d} {tottime:9.3f}s {cumtime:9.3f}s")
-    print("  (inner = broadcast requests; mask_and_broadcast_weight = actual broadcasts)")
     print("=" * 62 + "\n")
 
 
