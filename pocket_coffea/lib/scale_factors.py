@@ -201,12 +201,13 @@ def get_mu_sf(params, year, pt, eta, counts, key=''):
     
     sfName = muonSF.sf_name[year][key]
 
-    if year in ["2023_preBPix", "2023_postBPix", "2024", "2025","2026"]:
-        # Starting from 2023 SFs require non-abs value of eta:
-        eta = eta.to_numpy()
-    else:
-        eta = np.abs(eta.to_numpy())
-    
+    # Always pass the signed eta: the MUO maps binned in |eta| take abs(eta) themselves
+    # (a "transform" node with abs(x) on the eta input), while the others are binned in
+    # signed eta. Which is which changes with the tag, not the year: the 2022 and 2022EE
+    # HLT SFs moved from |eta| to signed eta in the MUO tag 2026-06-18, while their ID and
+    # ISO SFs stayed in |eta|.
+    eta = eta.to_numpy()
+
     sf = muon_correctionset[sfName].evaluate(
         eta, pt.to_numpy(), "nominal"
     )
