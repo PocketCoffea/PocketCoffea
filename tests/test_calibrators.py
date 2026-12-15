@@ -820,9 +820,15 @@ def test_muons_rochester_calibrator(events, params):
     nom = ak.to_numpy(ak.flatten(out_nom["Muon.pt"]))
     up = ak.to_numpy(ak.flatten(out_up["Muon.pt"]))
     down = ak.to_numpy(ak.flatten(out_down["Muon.pt"]))
-    assert np.all(up > nom) and np.all(down < nom)
+    # The calibrator drops the variation (up == down == nominal) of a muon whose
+    # nominal correction is bad or not larger than its error. For muons without a
+    # gen match that depends on the per-event random smearing, so allow a few.
+    kept = up != nom
+    assert np.all(up[~kept] == nom[~kept]) and np.all(down[~kept] == nom[~kept])
+    assert np.count_nonzero(~kept) <= 0.01 * len(nom)
+    assert np.all(up[kept] > nom[kept]) and np.all(down[kept] < nom[kept])
     np.testing.assert_allclose(up - nom, nom - down, rtol=1e-9)
-    rel = (up - nom) / nom
+    rel = (up - nom)[kept] / nom[kept]
     assert 1e-5 < np.median(rel) < 1e-2  # per-mille level, as expected for Rochester
 
     # Vectorised error must match the scalar C++ RoccoR::k*error functions
@@ -873,8 +879,9 @@ def test_muons_rochester_calibrator(events, params):
         assert np.any(src_up != nom)
         sum2 += (src_up - nom) ** 2
     assert np.all(ak.to_numpy(ak.flatten(cal_src.calibrate(events, {}, variation="muon_roccor_statUp")["Muon.pt"])) >= nom)
-    # the sources in quadrature give the total
-    np.testing.assert_allclose(np.sqrt(sum2), up - nom, rtol=1e-6, atol=1e-9)
+    # the sources in quadrature give the total, where the total is kept (each variation
+    # is dropped on its own, so a source smaller than the total can survive its drop)
+    np.testing.assert_allclose(np.sqrt(sum2)[kept], (up - nom)[kept], rtol=1e-6, atol=1e-9)
     # total-mode variation names are not produced in sources mode -> nominal
     assert ak.all(cal_src.calibrate(events, {}, variation="muon_roccorUp")["Muon.pt"] == out_nom["Muon.pt"])
 
