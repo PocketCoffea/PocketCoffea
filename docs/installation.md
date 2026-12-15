@@ -145,7 +145,8 @@ Some features need packages that a plain install leaves out. Install them with t
 
 | Extra | For |
 |---|---|
-| `dask` | the dask executors (`dask@lxplus` and the others) |
+| `dask` | the dask executors |
+| `dask-lxplus` | `dask@lxplus` (adds `dask-lxplus` to `dask`) |
 | `parsl` | the parsl executors and `Dataset.download` |
 | `law` | the law workflow tasks in `pocket_coffea.law_tasks` |
 | `ml` | the prompt-MVA lepton evaluator and other ML inference tools |

@@ -12,8 +12,6 @@ from parsl.executors import HighThroughputExecutor
 from parsl.addresses import address_by_hostname
 
 from pocket_coffea.parameters.dask_env import setup_dask
-import dask.config
-from dask_jobqueue import HTCondorCluster
 
 
 class ParslCondorExecutorFactory(ExecutorFactoryABC):
@@ -146,7 +144,7 @@ class DaskExecutorFactory(ExecutorFactoryABC):
         # Setup dask general options from parameters/dask_env.py
         import dask.config
         from distributed import Client
-        from dask_jobqueue import SLURMCluster
+        from dask_jobqueue import HTCondorCluster
         setup_dask(dask.config)
 
         print(">>> Creating an HTCondorCluster Dask cluster")

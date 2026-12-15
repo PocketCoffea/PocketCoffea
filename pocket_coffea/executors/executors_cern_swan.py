@@ -1,27 +1,31 @@
 from pocket_coffea.executors.executors_base import ExecutorFactoryABC
 from pocket_coffea.executors.executors_base import IterativeExecutorFactory, FuturesExecutorFactory
 from coffea import processor as coffea_processor
-from dask.distributed import Client, PipInstall, WorkerPlugin
-from distributed.diagnostics.plugin import UploadFile
 
 
-class PackageChecker(WorkerPlugin):
-    '''Pluging to check that PocketCoffea is available.
+def make_package_checker(package_name):
+    '''Worker plugin that checks that a package (e.g. PocketCoffea) is available.
     Sometimes the worker is not able to find the package,
     so we need to check if it is available and restart the worker if it is not.
+    distributed is imported here, not at module level: it is optional (extra "dask").
     '''
-    def __init__(self, package_name):
-        self.package_name = package_name
+    from distributed import WorkerPlugin
 
-    def setup(self, worker):
-        try:
-            from importlib.util import find_spec
-            spec = find_spec(self.package_name)
-            if spec is None:
-                raise ImportError(f"Package {self.package_name} not found")
-        except ImportError:
-            worker.close(timeout=0, executor_wait=False, nanny=True, reason='eos-not-ready')
-            
+    class PackageChecker(WorkerPlugin):
+        def __init__(self, package_name):
+            self.package_name = package_name
+
+        def setup(self, worker):
+            try:
+                from importlib.util import find_spec
+                spec = find_spec(self.package_name)
+                if spec is None:
+                    raise ImportError(f"Package {self.package_name} not found")
+            except ImportError:
+                worker.close(timeout=0, executor_wait=False, nanny=True, reason='eos-not-ready')
+
+    return PackageChecker(package_name)
+
 
 class DaskExecutorFactory(ExecutorFactoryABC):
 
@@ -33,9 +37,10 @@ class DaskExecutorFactory(ExecutorFactoryABC):
         
     def setup(self):
         ''' Start the DASK cluster here'''
+        from distributed import Client
         # At INFN AF, the best way to handle DASK clusters is to create them via the Dask labextension and then connect the client to it in your code
         self.dask_client = Client(address=self.sched_url)
-        #self.dask_client.register_worker_plugin(PackageChecker("pocket_coffea"))
+        #self.dask_client.register_worker_plugin(make_package_checker("pocket_coffea"))
         
     def customized_args(self):
         args = super().customized_args()

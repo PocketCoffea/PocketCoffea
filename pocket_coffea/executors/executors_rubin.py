@@ -9,8 +9,6 @@ from .executors_base import IterativeExecutorFactory, FuturesExecutorFactory
 from pocket_coffea.utils.network import check_port
 
 from pocket_coffea.parameters.dask_env import setup_dask
-import dask.config
-from dask_jobqueue import HTCondorCluster
 
 from .executors_manual_jobs import (
     SHARED_CONFIG_NAME,
@@ -55,6 +53,7 @@ class DaskExecutorFactory(ExecutorFactoryABC):
         # Setup dask general options from parameters/dask_env.py
         import dask.config
         from distributed import Client
+        from dask_jobqueue import HTCondorCluster
         setup_dask(dask.config)
 
         print(">>> Creating an HTCondorCluster Dask cluster")

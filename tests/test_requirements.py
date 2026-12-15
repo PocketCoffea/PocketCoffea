@@ -98,7 +98,7 @@ SITE_PROVIDED = {
 BROKEN = {"parameters", "weights"}
 
 # Imported but not declared yet; each later fix removes its names (temporary).
-KNOWN_UNDECLARED = {"distributed", "dask_jobqueue", "dask_lxplus"}
+KNOWN_UNDECLARED = set()
 
 
 def _third_party_imports():
@@ -245,3 +245,28 @@ def test_xgboost_in_ml_extra():
     (req,) = [Requirement(r) for r in PYPROJECT["project"]["optional-dependencies"]["ml"]
               if Requirement(r).name == "xgboost"]
     assert req.specifier.contains("2.0.3") and not req.specifier.contains("1.7.6")
+
+
+DASK_MODULES = ["dask", "distributed", "dask_jobqueue", "dask_lxplus"]
+
+
+def _executor_modules():
+    return sorted(p.stem for p in (PACKAGE / "executors").glob("executors_*.py"))
+
+
+def test_executor_modules_import_without_dask():
+    # Each module also holds iterative/futures, parsl or manual condor executors: only
+    # the dask factories' setup() may need dask.
+    failed = {}
+    for module in _executor_modules():
+        result = _import_with_hidden([f"pocket_coffea.executors.{module}"], DASK_MODULES)
+        if result.returncode != 0:
+            failed[module] = (result.stderr.strip().splitlines() or ["?"])[-1]
+    assert not failed, failed
+
+
+def test_dask_extras_complete():
+    extras = PYPROJECT["project"]["optional-dependencies"]
+    names = lambda extra: {_canonical(Requirement(r).name) for r in extras[extra]}  # noqa: E731
+    assert {"dask", "distributed", "dask-jobqueue"} <= names("dask")
+    assert names("dask") | {"dask-lxplus"} <= names("dask-lxplus")
