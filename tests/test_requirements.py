@@ -98,7 +98,7 @@ SITE_PROVIDED = {
 BROKEN = {"parameters", "weights"}
 
 # Imported but not declared yet; each later fix removes its names (temporary).
-KNOWN_UNDECLARED = {"xgboost", "distributed", "dask_jobqueue", "dask_lxplus"}
+KNOWN_UNDECLARED = {"distributed", "dask_jobqueue", "dask_lxplus"}
 
 
 def _third_party_imports():
@@ -236,3 +236,12 @@ def test_optional_packages_are_extras():
     assert "parsl" in extras["parsl"] and "law" in extras["law"] and "parton" in extras["parton"]
     assert "onnxruntime" in extras["ml"]
     assert "pytest-xdist" in extras["test"]
+
+
+def test_xgboost_in_ml_extra():
+    # lib/xgboost_evaluator.py (prompt-MVA leptons) imports it. The committed models,
+    # saved by xgboost 3.0.4, give identical scores with 2.0.3 and 2.1.4; 3.x needs
+    # Python >= 3.10, so the bound must admit 2.x for Python 3.9.
+    (req,) = [Requirement(r) for r in PYPROJECT["project"]["optional-dependencies"]["ml"]
+              if Requirement(r).name == "xgboost"]
+    assert req.specifier.contains("2.0.3") and not req.specifier.contains("1.7.6")
