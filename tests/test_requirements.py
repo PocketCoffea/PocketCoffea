@@ -163,3 +163,33 @@ def test_transitive_carriers_are_declared():
     declared = _declared_distributions()
     for module, carrier in TRANSITIVE.items():
         assert _canonical(carrier) in declared, f"{module} is expected to come with {carrier}"
+
+
+# Required but not imported by name: why each one is needed.
+INDIRECT = {
+    "setuptools": "uproot 4 imports pkg_resources; <71 keeps it (DEP-012)",
+    "boost-histogram": "version floor for hist",
+}
+
+# Required but used by no file; each later fix removes its names (temporary).
+KNOWN_UNUSED = {"onnxruntime", "parton", "pytest-xdist"}
+
+
+def test_every_requirement_is_used():
+    imported = {_canonical(_distribution_of(m)) for m in _third_party_imports()}
+    unused = [
+        r.name
+        for r in REQUIREMENTS
+        if _canonical(r.name) not in imported
+        and _canonical(r.name) not in INDIRECT
+        and _canonical(r.name) not in KNOWN_UNUSED
+    ]
+    assert not unused, f"required by requirements.txt but imported by no file under pocket_coffea/: {unused}"
+
+
+def test_keras_not_required():
+    # keras needs a backend to import at all: it is in the "ml" extra, and the image
+    # sets KERAS_BACKEND=torch
+    assert "keras" not in {_canonical(r.name) for r in REQUIREMENTS}
+    assert "keras" in {_canonical(Requirement(r).name) for r in PYPROJECT["project"]["optional-dependencies"]["ml"]}
+    assert "ENV KERAS_BACKEND=torch" in (ROOT / "Dockerfile").read_text()

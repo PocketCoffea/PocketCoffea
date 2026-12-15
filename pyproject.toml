@@ -45,7 +45,9 @@ dependencies = {file = ["requirements.txt"]}
 dev = ["snakeviz", "memray", "flake8", "black", "pytest>=6", "pytest-cov>=3", "pre-commit", "nox"]
 docs = ["sphinx>=4.0", "myst-parser>=0.13", "sphinx-book-theme>=0.1.0", "sphinx-copybutton", "sphinx-markdown-tables", "nox"]
 test = ["pytest>=6", "pytest-cov>=3"]
-dask = ["dask>=2024.8.1"]                                                                                                                                 
+dask = ["dask>=2024.8.1"]
+# keras needs a backend: the image sets KERAS_BACKEND=torch (torch comes with its base image)
+ml = ["keras"]
 
 [tool.setuptools.packages.find]
 include = ["pocket_coffea*"]

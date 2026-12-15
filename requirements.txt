@@ -26,5 +26,4 @@ correctionlib<2.8.0
 setuptools<71
 pytest-xdist
 parton
-keras
 xrootd
