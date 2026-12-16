@@ -721,6 +721,8 @@ class Shape:
                 if self.verbose>=1:
                     print(f"\t {self.name}: Sample ",s_to_group," will be grouped into sample", sample_new)
 
+        self._check_samples_groups(cleaned_samples_list)
+
         for sample_new, samples_list in cleaned_samples_list.items():
             if len(samples_list)==0:
                 if self.verbose>=1:
@@ -741,6 +743,37 @@ class Shape:
                 h_dict_grouped[s] = h
         self.h_dict = deepcopy(h_dict_grouped)
 
+    def _check_samples_groups(self, samples_groups):
+        '''Raises an error if the groups would count a sample twice or drop one from the plot.
+        Groups removed later by `only_samples` or `exclude_samples` are not checked.'''
+        group_of = {}
+        for group, samples_list in samples_groups.items():
+            if not self._is_selected(group):
+                continue
+            for sample in set(samples_list) & set(self.h_dict):
+                if sample in group_of:
+                    raise ValueError(
+                        f"{self.name}: sample `{sample}` is in two groups of `samples_groups`, "
+                        f"`{group_of[sample]}` and `{group}`: it would be counted twice. "
+                        "Keep it in one group, or select one of the groups with `only_samples` or `exclude_samples`."
+                    )
+                group_of[sample] = group
+
+        # A sample in no group keeps its name, so a group with that name would be overwritten
+        grouped = {s for samples_list in samples_groups.values() for s in samples_list}
+        for group in set(group_of.values()):
+            if group in self.h_dict and group not in grouped:
+                raise ValueError(
+                    f"{self.name}: the group `{group}` of `samples_groups` has the name of a sample that is in no group: "
+                    f"the sample would replace the group. Rename the group, or add the sample `{group}` to a group."
+                )
+
+    def _is_selected(self, sample):
+        '''True if the options `only_samples` and `exclude_samples` keep the sample (or group of samples).'''
+        if self.style.has_only_samples and sample not in self.style.only_samples:
+            return False
+        return not (self.style.has_exclude_samples and sample in self.style.exclude_samples)
+
     def filter_samples(self):
         '''Filters samples according to the list of samples in the style options.
         If the option `only_samples` is specified, only the samples in the list are kept.
@@ -751,15 +784,8 @@ class Shape:
             return
         h_dict_filtered = {}
         for s, h in self.h_dict.items():
-            if self.style.has_only_samples and self.style.has_exclude_samples:
-                if s in self.style.only_samples and s not in self.style.exclude_samples:
-                    h_dict_filtered[s] = h
-            elif self.style.has_only_samples:
-                if s in self.style.only_samples:
-                    h_dict_filtered[s] = h
-            elif self.style.has_exclude_samples:
-                if s not in self.style.exclude_samples:
-                    h_dict_filtered[s] = h
+            if self._is_selected(s):
+                h_dict_filtered[s] = h
         self.h_dict = deepcopy(h_dict_filtered)
 
     def rescale_samples(self):
