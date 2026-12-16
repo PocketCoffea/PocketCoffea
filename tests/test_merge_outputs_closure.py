@@ -15,6 +15,7 @@ import pytest
 import uproot
 import yaml
 from coffea import processor
+from coffea.nanoevents import NanoAODSchema
 from coffea.util import load, save
 
 from pocket_coffea.lib.cut_functions import get_nObj_min
@@ -80,7 +81,7 @@ def run(dataset, postprocess=True):
     cfg.do_postprocessing = postprocess
     cfg.load()
     runner = processor.Runner(executor=processor.IterativeExecutor(status=False), chunksize=1000,
-                              schema=processor.NanoAODSchema, format="root")
+                              schema=NanoAODSchema, format="root")
     return runner(cfg.filesets, treename="Events", processor_instance=cfg.processor_instance), cfg
 
 
