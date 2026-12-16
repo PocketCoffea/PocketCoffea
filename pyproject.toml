@@ -82,3 +82,6 @@ inspect-job="pocket_coffea.scripts.inspect_job:inspect_job"
 # per-file-ignores = {
 #     "tests/*": ["T"],
 #     "noxfile.py": ["T"]}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
