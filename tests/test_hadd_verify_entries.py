@@ -173,3 +173,42 @@ def test_generated_job_scripts_fail_on_short_output(tmp_path, stub_root, monkeyp
     r = _run_script(stub_root, work, "do_hadd_job_splitbyfile.py", "ds", good)
     assert r.returncode == 0, r.stdout + r.stderr
     assert open(good).read() == "200"
+
+
+# Added to the stub: a worker takes a moment to exit, whether it or its parent imported ROOT,
+# so a pool that is not closed and joined always kills it before it flushes its messages
+# (else it is a race).
+SLOW_EXIT = """
+import time
+from multiprocessing import util
+def _slow_exit(_=None):
+    util.Finalize(None, time.sleep, (0.5,), exitpriority=0)
+_slow_exit()
+util.register_after_fork(_slow_exit, _slow_exit)
+"""
+
+
+def test_worker_messages_are_not_lost(tmp_path, stub_root, monkeypatch):
+    """The reason of a failure, printed by a pool worker, reaches a redirected output."""
+    from pocket_coffea.scripts.hadd_skimmed_files import _write_hadd_job_files
+
+    (stub_root / "ROOT.py").write_text(STUB_ROOT + SLOW_EXIT)
+    inputs = _inputs(tmp_path, [100, 100])
+    files_list = _files_list(tmp_path, inputs, [100, 100])
+    os.remove(inputs[1])
+    out = str(tmp_path / "hadd" / "ds" / "ds_1.root")
+    config = {"ds": {"files": {out: inputs}, "nevents_per_outfile": {out: 200}}}
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    (work / "hadd.json").write_text(json.dumps(config))
+    _write_hadd_job_files(config, 1)
+
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    path = os.pathsep.join([str(stub_root), repo, os.environ.get("PYTHONPATH", "")])
+    command = ["-c", "from pocket_coffea.scripts.hadd_skimmed_files import hadd_skimmed_files as h; h()",
+               "-fl", files_list, "-o", str(tmp_path / "hadd2"), "-e", "250", "-s", "1"]
+    for args in (["do_hadd.py"], command):
+        r = _run_script(path, work, *args)
+        assert r.returncode == 1, (args, r.stdout, r.stderr)
+        assert "expected 200" in r.stdout, (args, r.stdout, r.stderr)
