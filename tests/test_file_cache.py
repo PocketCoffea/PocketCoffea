@@ -1,5 +1,6 @@
 """PC_TEST_FILE_CACHE: input files are read from local copies instead of over XRootD."""
 import awkward as ak
+import coffea
 import numpy as np
 import pytest
 import uproot
@@ -42,7 +43,9 @@ def test_store_path(url, expected):
 
 
 def test_nanoevents_read_from_cache(cache):
-    events = NanoEventsFactory.from_root(URL, schemaclass=BaseSchema).events()
+    # coffea 0.7 takes the URL and reads "Events"; later versions need the tree named with the file
+    source = URL if coffea.__version__.startswith("0.7.") else {URL: "Events"}
+    events = NanoEventsFactory.from_root(source, schemaclass=BaseSchema).events()
     assert ak.to_list(events.event) == list(range(NEVENTS))
     assert cache.hits == {URL} and not cache.misses
 
