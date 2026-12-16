@@ -39,7 +39,7 @@ def test_pt_gen_nomatch_and_dr():
 
 def test_jersmear_node_genpt_zero_is_scaling():
     """GenPt = 0 falls in the scaling bin and gives factor = JERsf: 'no match' must be -1."""
-    ev = CorrectionSet.parse_obj({"schema_version": 2, "corrections": [JERSMEAR_SCHEMA]}).to_evaluator()
+    ev = CorrectionSet.model_validate({"schema_version": 2, "corrections": [JERSMEAR_SCHEMA]}).to_evaluator()
     smear = ev["JERSmear"]
     sf, jer = 1.2, 0.4
     # pt, eta, genpt, rho, event, JER, JERsf

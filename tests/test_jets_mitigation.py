@@ -70,12 +70,12 @@ def _jec_json(path):
     corrections.append(_formula_correction(f"MC_Total_{JET_TYPE}", ["JetEta", "JetPt"], "0.03+0.0*x"))
     for name, value in JER_FACTORS.items():
         corrections.append(_formula_correction(f"JR_{name}_{JET_TYPE}", ["JetEta", "JetPt"], f"{value}+0.0*x"))
-    cset = CorrectionSet.parse_obj(
+    cset = CorrectionSet.model_validate(
         {"schema_version": 2, "corrections": corrections, "compound_corrections": compounds}
     )
     import gzip
     with gzip.open(path, "wt") as f:
-        f.write(cset.json(exclude_unset=True))
+        f.write(cset.model_dump_json(exclude_unset=True))
 
 
 @pytest.fixture(scope="module")
