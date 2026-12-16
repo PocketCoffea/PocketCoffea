@@ -270,3 +270,13 @@ def test_dask_extras_complete():
     names = lambda extra: {_canonical(Requirement(r).name) for r in extras[extra]}  # noqa: E731
     assert {"dask", "distributed", "dask-jobqueue"} <= names("dask")
     assert names("dask") | {"dask-lxplus"} <= names("dask-lxplus")
+
+
+def test_dask_bounds_admit_the_last_release_for_python_3_9():
+    # dask and distributed 2024.8.0 are the last releases that support Python 3.9
+    if not SpecifierSet(PYPROJECT["project"]["requires-python"]).contains("3.9.0"):
+        pytest.skip("Python 3.9 is not supported")
+    extras = PYPROJECT["project"]["optional-dependencies"]
+    for req in map(Requirement, extras["dask"] + extras["dask-lxplus"]):
+        if req.name in ("dask", "distributed"):
+            assert req.specifier.contains("2024.8.0"), req
