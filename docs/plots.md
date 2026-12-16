@@ -176,6 +176,14 @@ plotting_style:
 If no alias or default `matplotlib` color corresponds to the string specified by the user,
 an exception is raised.
 
+## Several file formats
+
+The plots are saved as `png` by default. The option `--format` takes another format, or several separated by commas. Each figure is drawn once and saved in every format:
+
+```bash
+make-plots --input-dir $INPUT_DIR --format png,pdf
+```
+
 ## Additional custom axes
 
 In order to include an additional custom axis in the plotting, one has to specify the dictionary of categorical axes for data and MC separately.

@@ -162,7 +162,7 @@ The scripts create:
 - `--only-samples`: Only create plots for specified samples
 - `--log-y`: Use logarithmic y-axis scale
 - `--figsize`: Figure size as 'width,height' (default: '10,6')
-- `--output-format`: Output format (png, pdf, svg, etc.)
+- `--output-format`: Output format (png, pdf, svg, etc.), or several separated by commas (`png,pdf`)
 - `--summary-only`: Only print summary information without creating plots
 
 

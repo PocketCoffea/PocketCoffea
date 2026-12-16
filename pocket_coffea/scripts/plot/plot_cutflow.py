@@ -5,13 +5,14 @@ import traceback
 import click
 from coffea.util import load
 from pocket_coffea.utils.cutflow_utils import plot_cutflow_from_output, print_cutflow_summary
+from pocket_coffea.utils.plot_formats import check_formats_option
 
 @click.command()
 @click.option('-i', '--input-file', type=str, required=True, help='Input .coffea file')
 @click.option('-o', '--output-dir', type=str, default='cutflow_plots', help='Output directory for plots')
 @click.option('--exclude-categories', type=str, multiple=True, help='Categories to exclude from plots')
 @click.option('--only-samples', type=str, multiple=True, help='Only plot these samples')
-@click.option('--output-format', type=str, default='png', help='Output format (png, pdf, etc.)')
+@click.option('--output-format', type=str, default='png', help='Output format (png, pdf, etc.), or several separated by commas (e.g. png,pdf)', callback=check_formats_option)
 @click.option('--log-y', is_flag=True, help='Use logarithmic y-axis')
 @click.option('--figsize', type=str, default='10,6', help='Figure size as "width,height"')
 @click.option('--summary-only', is_flag=True, help='Only print summary, do not create plots')

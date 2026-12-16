@@ -22,6 +22,7 @@ from cycler import cycler
 
 from omegaconf import OmegaConf
 from pocket_coffea.parameters.defaults import merge_parameters, get_default_parameters
+from pocket_coffea.utils.plot_formats import save_figure
 
 np.seterr(divide="ignore", invalid="ignore", over="ignore")
 
@@ -1416,16 +1417,14 @@ class Shape:
                 plot_dir = os.path.join(self.plot_dir, cat)
                 if self.log_x or self.log_y:
                     if self.log_x and self.log_y:
-                        filepath = os.path.join(plot_dir, f"logxy_{self.name}_{cat}.{format}")
+                        filepath = os.path.join(plot_dir, f"logxy_{self.name}_{cat}")
                     elif self.log_x:
-                        filepath = os.path.join(plot_dir, f"logx_{self.name}_{cat}.{format}")
+                        filepath = os.path.join(plot_dir, f"logx_{self.name}_{cat}")
                     else:
-                        filepath = os.path.join(plot_dir, f"logy_{self.name}_{cat}.{format}")
+                        filepath = os.path.join(plot_dir, f"logy_{self.name}_{cat}")
                 else:
-                    filepath = os.path.join(plot_dir, f"{self.name}_{cat}.{format}")
-                if self.verbose>0:
-                    print("Saving", filepath)
-                plt.savefig(filepath, dpi=150, format=format, bbox_inches="tight")
+                    filepath = os.path.join(plot_dir, f"{self.name}_{cat}")
+                save_figure(self.fig, filepath, format, verbose=self.verbose>0, dpi=150, bbox_inches="tight")
             else:
                 plt.show(self.fig)
             plt.close(self.fig)
@@ -1480,16 +1479,14 @@ class Shape:
                 plot_dir = os.path.join(self.plot_dir, cat)
                 if self.log_x or self.log_y:
                     if self.log_x and self.log_y:
-                        filepath = os.path.join(plot_dir, f"logxy_{self.name}_{cat}.{format}")
+                        filepath = os.path.join(plot_dir, f"logxy_{self.name}_{cat}")
                     elif self.log_x:
-                        filepath = os.path.join(plot_dir, f"logx_{self.name}_{cat}.{format}")
+                        filepath = os.path.join(plot_dir, f"logx_{self.name}_{cat}")
                     else:
-                        filepath = os.path.join(plot_dir, f"logy_{self.name}_{cat}.{format}")
+                        filepath = os.path.join(plot_dir, f"logy_{self.name}_{cat}")
                 else:
-                    filepath = os.path.join(plot_dir, f"{self.name}_{cat}.{format}")
-                if self.verbose>0:
-                    print("Saving", filepath)
-                plt.savefig(filepath, dpi=150, format=format, bbox_inches="tight")
+                    filepath = os.path.join(plot_dir, f"{self.name}_{cat}")
+                save_figure(self.fig, filepath, format, verbose=self.verbose>0, dpi=150, bbox_inches="tight")
             else:
                 plt.show(self.fig)
                 plt.close(self.fig)
@@ -1527,10 +1524,8 @@ class Shape:
                 else:
                     filename = f"logy_{filename}"
 
-            filepath = os.path.join(plot_dir, f"{filename}.{format}")
-            if self.verbose > 0:
-                print("Saving", filepath)
-            plt.savefig(filepath, dpi=150, format=format, bbox_inches="tight")
+            filepath = os.path.join(plot_dir, filename)
+            save_figure(systematic.fig, filepath, format, verbose=self.verbose > 0, dpi=150, bbox_inches="tight")
         else:
             plt.show(systematic.fig)
         plt.close(systematic.fig)

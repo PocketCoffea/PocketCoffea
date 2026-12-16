@@ -12,6 +12,7 @@ from coffea.processor import accumulate
 import click
 import gc
 from rich import print
+from pocket_coffea.utils.plot_formats import check_formats_option
 
 import concurrent.futures
 
@@ -36,7 +37,7 @@ import concurrent.futures
 @click.option('--log-y', is_flag=True, help='Set y-axis scale to log', required=False, default=False)
 @click.option('--density', is_flag=True, help='Set density parameter to have a normalized plot', required=False, default=False)
 @click.option('-v', '--verbose', type=int, default=1, help='Verbose level for debugging. Higher the number more stuff is printed.', required=False)
-@click.option('--format', type=str, default='png', help='File format of the output plots', required=False)
+@click.option('--format', type=str, default='png', help='File format of the output plots, or several separated by commas (e.g. png,pdf)', required=False, callback=check_formats_option)
 @click.option('--systematics-shifts', is_flag=True, help='Plot the shifts for the systematic uncertainties', required=False, default=False)
 @click.option('--no-ratio', is_flag=True, help='Dont plot the ratio', required=False, default=False)
 @click.option('--no-systematics-ratio', is_flag=True, help='Plot the ratio of the shifts for the systematic uncertainties', required=False, default=False)
