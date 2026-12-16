@@ -209,7 +209,7 @@ def compose_parameters_from_files(*files: List[str], update=True):
     '''
     # create OmegaConfs in order and merge them
     confs = [OmegaConf.load(f) for f in files]
-    return merge_parameters(confs[0], *confs[1:], merge=update)
+    return merge_parameters(confs[0], *confs[1:], update=update)
 
 
 def dump_parameters(conf: OmegaConf, outfile: str, overwrite=False):
