@@ -174,6 +174,7 @@ INDIRECT = {
 KNOWN_UNUSED = set()
 
 
+@pytest.mark.skipif(not hasattr(__import__("sys"), "stdlib_module_names"), reason="needs Python >= 3.10")
 def test_every_requirement_is_used():
     imported = {_canonical(_distribution_of(m)) for m in _third_party_imports()}
     unused = [
