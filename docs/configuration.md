@@ -920,6 +920,17 @@ cloudpickle.register_pickle_by_value(custom_cut_functions)
 cloudpickle.register_pickle_by_value(custom_cuts)
 ```
 
+### Subclasses of the Configurator
+
+The `cfg` object can be an instance of a subclass of `Configurator`. The executors that submit one job per group of files
+(e.g. `condor@lxplus`) save a copy of it made with `Configurator.clone()`, which keeps the class, so the jobs use the
+subclass too. Two conditions apply:
+
+- The subclass accepts the same constructor arguments as `Configurator`. If it takes others, it must override `clone()`
+  and pass them on.
+- If it is defined in a local module and not in the configuration file itself, that module must be registered with
+  `cloudpickle.register_pickle_by_value`, as shown above.
+
 ## Variations
 
 Systematics variations are also configured in the `Configurator`. Weights and shape variations are supported. 
