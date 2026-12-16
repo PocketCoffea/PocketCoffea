@@ -2,8 +2,6 @@ import multiprocessing
 import os
 
 import click
-import pyarrow.dataset as ds
-import pyarrow.parquet as pq
 from rich import print
 from rich.progress import track
 
@@ -24,6 +22,9 @@ def merge_leaf_dir(input_dir, output_file, force):
     if not parquet_files:
         print(f"[red][Skipped] No non-empty parquet files in {input_dir}[/]")
         return
+
+    import pyarrow.dataset as ds
+    import pyarrow.parquet as pq
 
     dataset = ds.dataset(
         [os.path.join(input_dir, f) for f in parquet_files], format="parquet"
