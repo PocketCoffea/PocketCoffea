@@ -1,5 +1,7 @@
 """Datacard Class and Utilities for CMS Combine Tool"""
 
+from __future__ import annotations
+
 import os
 import warnings
 from functools import cached_property

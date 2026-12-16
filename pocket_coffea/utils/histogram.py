@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import hist
 import numpy as np
 

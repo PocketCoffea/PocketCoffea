@@ -1,5 +1,7 @@
 """Systematic Uncertainties and Utilities for Statistical Analysis"""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 from pocket_coffea.utils.stat.processes import Process
