@@ -166,8 +166,11 @@ def get_nano_version(events, params, year):
     if "nano_version" in events.metadata:
         try:
             nano_version = int(events.metadata["nano_version"])
-        except:
-            raise("The metadata nano_version needs to be convertible to an integer!")
+        except (TypeError, ValueError) as e:
+            raise ValueError(
+                "The metadata nano_version needs to be convertible to an integer, "
+                f"got {events.metadata['nano_version']!r}"
+            ) from e
     else:
         if to_bool(events.metadata.get("isMC", False)):
             # Try to extract from the sample name

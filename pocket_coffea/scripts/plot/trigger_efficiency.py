@@ -106,7 +106,7 @@ else:
 
 years = list(accumulator["datasets_metadata"]["by_datataking_period"].keys())
 if len(years) > 1:
-    raise NotImplemented("The input histograms contain data referring to multiple data-taking years. This script supports one data-taking year at a time.")
+    raise NotImplementedError("The input histograms contain data referring to multiple data-taking years. This script supports one data-taking year at a time.")
 else:
     year = years[0]
 

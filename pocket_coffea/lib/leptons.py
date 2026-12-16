@@ -355,7 +355,7 @@ def get_dilepton(electrons, muons, transverse=False):
     }
 
     if muons is None and electrons is None:
-        raise("Must specify either muon or electron collection in get_dilepton() function")
+        raise ValueError("Must specify either muon or electron collection in get_dilepton() function")
     elif muons is None and electrons is not None:
         leptons = ak.pad_none(ak.with_name(electrons, "PtEtaPhiMCandidate"), 2)
     elif electrons is None and muons is not None:
