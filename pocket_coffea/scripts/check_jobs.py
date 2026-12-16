@@ -27,7 +27,7 @@ from rich.panel import Panel
 from rich.progress import BarColumn, Progress, TextColumn
 from rich.table import Table
 
-from pocket_coffea.executors.executors_manual_jobs import render_condor_submit
+from pocket_coffea.executors.executors_manual_jobs import EXTERNAL_EXECUTOR, render_condor_submit
 from pocket_coffea.utils.htcondor_queue import next_queue
 from pocket_coffea.utils.job_logs import find_job_input_failure, last_lines, latest_job_logs
 from pocket_coffea.utils.job_progress import aggregate_by_group, load_job_to_group_map, render_progress_bar
@@ -120,22 +120,23 @@ def load_current_contract(jobs_folder):
         submission = metadata["submission"]
         if submission["format_version"] != 1:
             raise ValueError
-        if submission["executor"] not in ("condor@lxplus", "condor@rubin"):
+        external = submission["executor"] == EXTERNAL_EXECUTOR
+        if not external and submission["executor"] not in ("condor@lxplus", "condor@rubin"):
             raise ValueError
-        for key in ("requires_grid_certificate", "proxy_transfer_path", "proxy_source"):
+        for key in () if external else ("requires_grid_certificate", "proxy_transfer_path", "proxy_source"):
             if key not in submission:
                 raise ValueError
         state_file = folder / "job_state.json"
         state = json.loads(state_file.read_text())
         if not isinstance(state, dict) or not state:
             raise ValueError
-        for name in ("job.sh", "inner_run_options.yaml", "resubmit.sub"):
+        for name in ("job.sh", "inner_run_options.yaml") + (() if external else ("resubmit.sub",)):
             if not (folder / name).is_file():
                 raise ValueError
         for job, values in state.items():
             if not (folder / f"fileset_job_{job}.json").is_file():
                 raise ValueError
-            if not all(key in values for key in
+            if not external and not all(key in values for key in
                        ("chunksize", "request_cpus", "request_memory", "resubmissions")):
                 raise ValueError
             if submission["executor"] == "condor@lxplus" and not all(
@@ -171,6 +172,10 @@ def _with_check_jobs_lock(function):
                 if lock is None:
                     return None
             contract = load_current_contract(folder)
+            if needs_lock and contract[2]["executor"] == EXTERNAL_EXECUTOR:
+                raise click.UsageError(
+                    "These jobs were prepared by PocketCoffea and submitted by something else: check-jobs "
+                    "shows their status, but --resubmit, --recreate and --split-jobs need an executor that submits them.")
             startup_progress.advance(startup_task)
             kwargs["jobs_folder"] = folder
             if not needs_lock:
