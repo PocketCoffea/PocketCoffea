@@ -48,6 +48,21 @@ build_docker_lxplus_el9:
     REGISTRY_IMAGE_PATH: ${CI_REGISTRY_IMAGE}:lxplus-el9-${CI_COMMIT_SHORT_SHA}
 
 
+# Tag an image with a name that follows a branch (latest, stable, ...).
+# Two pipelines of a branch can overlap. Without the check, the one that ends
+# last sets the tag, even if it is the one of the older commit.
+.tag_branch_tip:
+  extends: .tag_skopeo
+  before_script:
+    - apk add --no-cache git
+    - tip=$(git ls-remote --exit-code "$CI_REPOSITORY_URL" "refs/heads/$CI_COMMIT_BRANCH") || exit 1
+    - tip=$(echo "$tip" | cut -f1)
+    - |
+      if [ "$tip" != "$CI_COMMIT_SHA" ]; then
+        echo "$CI_COMMIT_BRANCH is now at $tip, not $CI_COMMIT_SHA: $IMAGE_DESTINATION_TAG is left to its pipeline"
+        exit 0
+      fi
+
 #--------------------------------------------------------------------
 # Tag images on default branch as latest
 
@@ -60,7 +75,7 @@ build_docker_lxplus_el9:
 #     IMAGE_DESTINATION_TAG: ${CI_REGISTRY_IMAGE}:lxplus-cc7-latest
 
 build_docker_lxplus_el9_latest:
-  extends: .tag_skopeo
+  extends: .tag_branch_tip
   rules:
    - if: '$RUN_CVMFS_CORRECTION_UPDATE == "1"'
      when: never
@@ -83,7 +98,7 @@ build_docker_lxplus_el9_latest:
 
 
 build_docker_lxplus_el9_stable:
-  extends: .tag_skopeo
+  extends: .tag_branch_tip
   rules:
    - if: '$RUN_CVMFS_CORRECTION_UPDATE == "1"'
      when: never
@@ -146,7 +161,7 @@ tests_lxplus_el9_latest:
 #----------------------------------
 # Tag images on coffea2023 branch
 build_docker_lxplus_coffea2023:
-  extends: .tag_skopeo
+  extends: .tag_branch_tip
   rules:
    - if: '$RUN_CVMFS_CORRECTION_UPDATE == "1"'
      when: never
