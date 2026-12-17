@@ -1,6 +1,12 @@
 import awkward as ak
 from .cut_definition import Cut
-from .triggers import get_trigger_mask_byprimarydataset,  apply_trigger_mask, remove_trigger_prefix
+from .triggers import (
+    get_trigger_mask_byprimarydataset,
+    apply_trigger_mask,
+    remove_trigger_prefix,
+    get_trigger_object_ids,
+    get_trigger_object_matching_mask,
+)
 import correctionlib
 from pocket_coffea.lib.correction_cache import load_correction_set
 import numpy as np
@@ -126,10 +132,86 @@ def get_L1sel_custom(trigger_list, invert=False):
     )
 
 ###########################
+## Trigger object matching
+
+def get_trigger_object_matching(
+    collection="JetGood",
+    trigger_object_id=None,
+    dr_max=0.5,
+    min_matched="all",
+    trigger_collection="TrigObj",
+    name=None,
+):
+    '''Build the `Cut` requiring the objects of `collection` to be matched, within
+    `dr_max`, to the trigger objects.
+
+    The matching is done by `pocket_coffea.lib.triggers.get_trigger_object_matching_mask`:
+    each object of `collection` is matched if at least one trigger object of the
+    requested type lies within `dr_max`; the event passes if all the objects are
+    matched (`min_matched="all"`) or if at least `min_matched` of them are.
+
+    Example: "a trigger-object matching is performed using all the selected jets
+    in the event with a deltaR(trigger obj., jet) < 0.5" is::
+
+        get_trigger_object_matching(collection="JetGood", trigger_object_id="Jet", dr_max=0.5)
+
+    while requiring at least 4 jets matched to a jet trigger object is::
+
+        get_trigger_object_matching(collection="JetGood", trigger_object_id="Jet", dr_max=0.5, min_matched=4)
+
+    :param collection: offline collection whose objects are matched (default `JetGood`).
+    :param trigger_object_id: type of the trigger objects to match to: a name of
+        `pocket_coffea.lib.triggers.TRIGGER_OBJECT_IDS` (e.g. `"Jet"`), a `TrigObj.id`
+        value (e.g. `1`), or a list of them. These ids are the same in all the NanoAOD
+        versions. If None (default) the objects can be matched to any trigger object,
+        e.g. a jet to a muon or HT trigger object.
+    :param dr_max: maximum deltaR between an object and a trigger object.
+    :param min_matched: `"all"` (default) requires every object of `collection` to be
+        matched, so events with no objects pass: apply the cut after a selection on the
+        number of objects. An integer N requires at least N matched objects.
+    :param trigger_collection: collection of trigger objects (default `TrigObj`). The
+        matching does not use `TrigObj.filterBits`, whose meaning depends on the NanoAOD
+        version: to match only to the objects of a given filter, build that collection
+        in the workflow and pass its name here.
+    :param name: name of the cut (default derived from the other arguments).
+    '''
+    ids = get_trigger_object_ids(trigger_object_id)
+    if min_matched != "all" and (
+        isinstance(min_matched, bool) or not isinstance(min_matched, int) or min_matched < 0
+    ):
+        raise ValueError(f"`min_matched` must be `all` or a non-negative integer, got `{min_matched}`")
+    if name is None:
+        name = f"trigger_object_matching_{collection}_dr{dr_max}"
+        if ids is not None:
+            name += "_id" + "_".join(str(i) for i in ids)
+        if min_matched != "all":
+            name += f"_min{min_matched}"
+
+    return Cut(
+        name=name,
+        params={
+            "collection": collection,
+            "trigger_object_id": ids,
+            "dr_max": dr_max,
+            "min_matched": min_matched,
+            "trigger_collection": trigger_collection,
+        },
+        function=lambda events, params, **kwargs: get_trigger_object_matching_mask(
+            events,
+            collection=params["collection"],
+            dr_max=params["dr_max"],
+            trigger_object_id=params["trigger_object_id"],
+            min_matched=params["min_matched"],
+            trigger_collection=params["trigger_collection"],
+        ),
+    )
+
+
+###########################
 ## Implementation of JetVetoMaps 
 ## (Mandatory for Run 3, see https://cms-jme-jerc.docs.cern.ch/recommendations/jet-veto-maps/)
 
-def get_JetVetoMap(name="JetVetoMaps", jet_collection="Jet", min_pt=15., max_abs_eta=5.19, max_em_fraction=0.9):
+def get_JetVetoMap(name="JetVetoMaps", jet_collection="Jet", min_pt=15., max_abs_eta=5.19, max_em_fraction=0.9, pt_field="pt"):
     """Event veto with the jet veto map.
 
     ``jet_collection`` names the jets the map is evaluated on. JERC asks for the map to be
@@ -137,38 +219,33 @@ def get_JetVetoMap(name="JetVetoMaps", jet_collection="Jet", min_pt=15., max_abs
     before or after nominal JEC?"); use it as a preselection (after the calibrators) with the
     calibrated standard AK4 collection to follow that. Minimal jet selection: https://cms-jme-jerc.docs.cern.ch/recommendations/jet-veto-maps/. The defaults reproduce the
     previous behaviour (``Jet``, pT > 15 GeV, |eta| < 5.19, EM fraction < 0.9, tightLepVeto ID).
+    ``pt_field`` is the pt field of the jets the ``min_pt`` cut is applied on.
+
+    For a per-jet veto (drop only the vetoed jets instead of the event) use
+    :func:`pocket_coffea.lib.jets.jet_veto_map_mask`, or ``jet_veto_map`` in the object
+    preselection of :func:`pocket_coffea.lib.jets.jet_selection`.
     """
     return Cut(
-        name=name, params={"jet_collection": jet_collection, "min_pt": min_pt, "max_abs_eta": max_abs_eta, "max_em_fraction": max_em_fraction}, function=get_JetVetoMap_Mask
+        name=name, params={"jet_collection": jet_collection, "min_pt": min_pt, "max_abs_eta": max_abs_eta, "max_em_fraction": max_em_fraction, "pt_field": pt_field}, function=get_JetVetoMap_Mask
     )
        
 def get_JetVetoMap_Mask(events, params, year, processor_params, sample, isMC, **kwargs):
     # Import here to prevent circular import configurator -> cuts -> cut_functions -> jets -> utils -> configurator
-    from .jets import compute_jetId
+    from .jets import jet_veto_map_mask
     # For nanoV15 no jetId key in Nano anymore. 
     # For nanoV12 (i.e. 22/23), jet Id is also buggy, should therefore be rederived
-    # in the following, if nano_version not explicitly specified in params, v9 is assumed for Run2UL, v12 for 22/23 and v15 for 2024
-    collection = params.get("jet_collection", "Jet")
-    jets = ak.with_field(events[collection], compute_jetId(events, "Jet", processor_params, year,
-                         jet_collection=collection), "jetId_corrected")
-    mask_for_VetoMap = (
-        (jets["jetId_corrected"]>=6) # Must fulfill tightLepVeto
-        & (abs(jets.eta) < params.get("max_abs_eta", 5.19)) # HCal acceptance
-        & (jets.pt > params.get("min_pt", 15.)) # Minimum pT
-        & ((jets["neEmEF"]+jets["chEmEF"]) < params.get("max_em_fraction", 0.9)) # ECal fraction
+    # (in jet_veto_map_mask): if nano_version not explicitly specified in params, v9 is assumed for Run2UL, v12 for 22/23 and v15 for 2024
+    jet_mask = jet_veto_map_mask(
+        events,
+        year,
+        processor_params,
+        jet_collection=params.get("jet_collection", "Jet"),
+        pt_field=params.get("pt_field", "pt"),
+        min_pt=params.get("min_pt", 15.),
+        max_abs_eta=params.get("max_abs_eta", 5.19),
+        max_em_fraction=params.get("max_em_fraction", 0.9),
     )
-    jets = jets[mask_for_VetoMap]
-    cset = load_correction_set(
-        processor_params.jet_scale_factors.vetomaps[year]["file"]
-    )
-    corr = cset[processor_params.jet_scale_factors.vetomaps[year]["name"]]
-    etaFlat, phiFlat, etaCounts = ak.flatten(jets.eta), ak.flatten(jets.phi), ak.num(jets.eta)
-    phiFlat = np.clip(phiFlat, -3.14159, 3.14159) # Needed since no overflow included in phi binning
-    weight = ak.unflatten(
-        corr.evaluate("jetvetomap", etaFlat, phiFlat),
-        counts=etaCounts,
-    )
-    eventMask = ak.sum(weight, axis=-1)==0 # if at least one jet is vetoed, reject it event
+    eventMask = ak.all(jet_mask, axis=1) # if at least one jet is vetoed, reject the event
     return ak.where(ak.is_none(eventMask), False, eventMask)
 
 
