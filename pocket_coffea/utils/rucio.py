@@ -7,16 +7,25 @@ import time
 import requests
 from rich.console import Console
 from rich.table import Table
-from rucio.client import Client
-from rucio.common.client import detect_client_location
 from pocket_coffea.utils.network import get_proxy_path
 
-# Rucio needs the default configuration --> taken from CMS cvmfs defaults
-if "RUCIO_HOME" not in os.environ:
-    os.environ["RUCIO_HOME"] = "/cvmfs/cms.cern.ch/rucio/current"
+
+def _import_rucio():
+    """
+    Return rucio's `Client` and `detect_client_location`, and set `RUCIO_HOME` if it is not set.
+
+    Rucio is imported here and not at module level, so that the commands that need it for one
+    option only (e.g. `check-jobs`) also work without it.
+    """
+    from rucio.client import Client
+    from rucio.common.client import detect_client_location
+
+    # Rucio needs the default configuration --> taken from CMS cvmfs defaults
+    os.environ.setdefault("RUCIO_HOME", "/cvmfs/cms.cern.ch/rucio/current")
+    return Client, detect_client_location
 
 
-def get_rucio_client(proxy=None) -> Client:
+def get_rucio_client(proxy=None) -> "rucio.client.Client":  # noqa: F821
     """
     Open a client to the CMS rucio server using x509 proxy.
 
@@ -30,6 +39,7 @@ def get_rucio_client(proxy=None) -> Client:
         nativeClient: rucio.Client
             Rucio client
     """
+    Client, _ = _import_rucio()
     try:
         if not proxy:
             proxy = get_proxy_path()
@@ -206,6 +216,7 @@ def get_dataset_files_replicas(
            Metadata counting the coverage of the dataset by site
 
     """
+    _, detect_client_location = _import_rucio()
     sites_xrootd_prefix = get_xrootd_sites_map()
     client = client if client else get_rucio_client()
     outsites = []

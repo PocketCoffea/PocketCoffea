@@ -3,11 +3,6 @@ import json
 import argparse
 import pprint
 
-import parsl
-from parsl import python_app
-from parsl.config import Config
-from parsl.executors.threads import ThreadPoolExecutor
-
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
         description='Download files specificed in a dataset.json'
@@ -20,6 +15,12 @@ if __name__ == '__main__':
     parser.add_argument('--download', help='Bool', action='store_true')
 
     args = parser.parse_args()
+
+    # parsl is imported only to run the downloads
+    import parsl
+    from parsl import python_app
+    from parsl.config import Config
+    from parsl.executors.threads import ThreadPoolExecutor
 
     # load dataset
     with open(args.input) as f:
