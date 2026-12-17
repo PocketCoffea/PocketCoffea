@@ -134,9 +134,11 @@ Parameters set can also be loaded directly from yaml files:
 ### Using the PocketCoffea interface
 from pocket_coffea.parameters import defaults
 
-default.compose_parameters_from_files(["params/triggers.yaml", "params/leptons.yaml"])
+params = defaults.compose_parameters_from_files("params/triggers.yaml", "params/leptons.yaml")
 
 ## Using directly the OmegaConf interface
+from omegaconf import OmegaConf
+
 pileup = OmegaConf.load("pileup.yaml")
 event_flags = OmegaConf.load("event_flags.yaml")
 lumi = OmegaConf.load("lumi.yaml")
