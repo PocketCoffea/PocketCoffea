@@ -729,6 +729,37 @@ def test_columns_export(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
     cls = output["columns"]["TTTo2L2Nu__mu"]["TTTo2L2Nu_2018"]["4jets"]["nominal"]
     assert np.all(cls["JetGood_N"].value >= 4)
 
+    # The jets in the 50 events read, to compare the exported ones with. The calibration
+    # changes pt but not eta and phi.
+    filename = config.filesets["TTTo2L2Nu_2018"]["files"][0]
+    jets = NanoEventsFactory.from_root(filename, schemaclass=NanoAODSchema, entry_stop=50).events().Jet
+    input_jets = set(zip(ak.to_list(ak.flatten(jets.eta)), ak.to_list(ak.flatten(jets.phi))))
+
+    nexported = 0
+    for subsample in ("ele", "mu"):
+        for category, coll in (("4jets", "JetGood"), ("2btag", "BJetGood")):
+            name = f"TTTo2L2Nu__{subsample}"
+            cls = {k: v.value for k, v in output["columns"][name]["TTTo2L2Nu_2018"][category]["nominal"].items()}
+            njets = cls[f"{coll}_N"]
+
+            # one entry per selected event, one value per jet of those events
+            assert len(njets) == output["cutflow"][category]["TTTo2L2Nu_2018"][name]["nominal"]
+            assert len(cls["weight"]) == len(njets)
+            for field in ("pt", "eta", "phi"):
+                assert len(cls[f"{coll}_{field}"]) == np.sum(njets)
+
+            # jet_selection asks for pt > 30 and |eta| < 2.4
+            assert np.all(cls[f"{coll}_pt"] > 30)
+            assert np.all(np.abs(cls[f"{coll}_eta"]) < 2.4)
+            assert set(zip(cls[f"{coll}_eta"].tolist(), cls[f"{coll}_phi"].tolist())) <= input_jets
+
+            # the exported weights are those of the category's sum of weights, which is
+            # divided by the sum of the generator weights at the end of the processing
+            assert np.isclose(np.sum(cls["weight"]) / output["sum_genweights"]["TTTo2L2Nu_2018"],
+                              output["sumw"][category]["TTTo2L2Nu_2018"][name]["nominal"])
+            nexported += len(njets)
+    assert nexported > 0
+
 def test_columns_export_parquet(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory):
     monkeypatch.chdir(base_path / "test_columns" )
     outputdir = tmp_path_factory.mktemp("test_columns")
