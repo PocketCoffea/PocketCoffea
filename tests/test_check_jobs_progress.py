@@ -138,3 +138,55 @@ def test_progress_bar_skips_zero_segments():
     for color in ("magenta", "blue", "red"):
         assert f"[{color}]" not in bar
     assert bar.count("█") == 12
+
+
+# ----------------------- an unfinished group never looks complete (BUG-417) -----------------------
+
+def _one_running(n_jobs):
+    from pocket_coffea.utils.job_progress import aggregate_by_group
+
+    jobs = [f"job_{i}" for i in range(n_jobs)]
+    return aggregate_by_group({"TT": jobs}, [], ["job_7"], [j for j in jobs if j != "job_7"], [])["TT"]
+
+
+def test_progress_table_not_complete_with_one_job_running():
+    from rich.console import Console
+    from pocket_coffea.scripts.check_jobs import get_progress_table
+
+    console = Console(width=200, record=True, color_system="truecolor")
+    console.print(get_progress_table({"TT": _one_running(2000)}, "sample"))
+    text = console.export_text(clear=False)
+    assert "99.9%" in text and "100.0%" not in text
+    # the running job keeps a magenta cell of the bar, the percentage is not green
+    styled = console.export_text(styles=True)
+    assert "\x1b[35m█" in styled
+    assert "\x1b[32m99.9%" not in styled
+
+
+@pytest.mark.parametrize("done,total,text,style", [
+    (1999, 2000, "99.9%", "yellow"),
+    (29, 100, "29.0%", "red"),
+    (1, 3, "33.3%", "red"),
+    (2, 3, "66.6%", "yellow"),
+    (1, 2, "50.0%", "yellow"),
+    (7, 7, "100.0%", "green"),
+    (0, 0, "n/a", "red"),
+])
+def test_format_pct_done_rounds_down(done, total, text, style):
+    from pocket_coffea.utils.job_progress import format_pct_done
+
+    assert format_pct_done({"total": total, "done": done}) == (text, style)
+
+
+@pytest.mark.parametrize("counts", [
+    {"total": 2000, "done": 1999, "running": 1, "idle": 0, "failed": 0},
+    {"total": 1000, "done": 997, "running": 1, "idle": 1, "failed": 1},
+])
+def test_progress_bar_keeps_a_cell_for_each_status(counts):
+    from pocket_coffea.utils.job_progress import render_progress_bar
+
+    bar = render_progress_bar(counts, width=30)
+    assert bar.count("█") == 30
+    for colour, key in [("magenta", "running"), ("blue", "idle"), ("red", "failed")]:
+        assert (f"[{colour}]█" in bar) == (counts[key] > 0)
+

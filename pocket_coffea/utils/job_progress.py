@@ -43,6 +43,8 @@ def render_progress_bar(counts, width=30):
     is testable without pulling in rich. Widths are computed proportionally
     and the rounding error is absorbed by the segments with the largest
     fractional remainders, so the bar always fills exactly `width` columns.
+    Every status with at least one job keeps at least one cell (if `width`
+    allows), so the bar is all green only when every job is done.
     An empty group (total==0) returns a dim placeholder.
 
     Colour key:
@@ -74,8 +76,32 @@ def render_progress_bar(counts, width=30):
     final = [list(w) for w in widths]
     for i in range(leftover):
         final[order[i % len(order)]][2] += 1
+    # A status rounded down to no cell takes one from the widest segment.
+    if width >= len(final):
+        for segment in final:
+            if segment[2] == 0:
+                widest = max(final, key=lambda s: s[2])
+                widest[2] -= 1
+                segment[2] += 1
     parts = [f"[{color}]{'█' * w}[/]" for color, _, w, _ in final if w > 0]
     return "".join(parts)
+
+
+def format_pct_done(counts):
+    """Return the "% Done" text and its rich style for a group's counts.
+
+    The percentage is rounded down, so "100.0%" and green mean that every job
+    of the group is done: 1999 of 2000 jobs give "99.9%", in yellow. An empty
+    group gives "n/a"."""
+    total, done = counts["total"], counts["done"]
+    if not total:
+        return "n/a", "red"
+    # integers, so that e.g. 29 of 100 is not 28.999... before rounding down
+    tenths = 1000 * done // total
+    text = f"{tenths // 10}.{tenths % 10}%"
+    if done == total:
+        return text, "green"
+    return text, "yellow" if 2 * done >= total else "red"
 
 
 def aggregate_by_group(group_to_jobs, idle_jobs, running_jobs, done_jobs, failed_jobs):
