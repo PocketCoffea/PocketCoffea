@@ -11,11 +11,12 @@ authors = [
 license = {text = "BSD-3-Clause"}
 readme = "README.md"
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: BSD License",
-    "Operating System :: OS Independent",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
@@ -43,8 +44,15 @@ dependencies = {file = ["requirements.txt"]}
 [project.optional-dependencies]
 dev = ["snakeviz", "memray", "flake8", "black", "pytest>=6", "pytest-cov>=3", "pre-commit", "nox"]
 docs = ["sphinx>=4.0", "myst-parser>=0.13", "sphinx-book-theme>=0.1.0", "sphinx-copybutton", "sphinx-markdown-tables", "nox"]
-test = ["pytest>=6", "pytest-cov>=3"]
-dask = ["dask>=2024.8.1"]                                                                                                                                 
+test = ["pytest>=6", "pytest-cov>=3", "pytest-xdist"]
+dask = ["dask>=2024.8.0", "distributed>=2024.8.0", "dask-jobqueue>=0.8.2"]
+dask-lxplus = ["dask>=2024.8.0", "distributed>=2024.8.0", "dask-jobqueue>=0.8.2", "dask-lxplus"]
+# keras needs a backend: the image sets KERAS_BACKEND=torch (torch comes with its base image)
+# xgboost: the prompt-MVA models (saved by 3.0.4) give identical scores from 2.0.3 on
+ml = ["keras", "onnxruntime", "xgboost>=2.0"]
+law = ["law"]
+parsl = ["parsl"]
+parton = ["parton"]
 
 [tool.setuptools.packages.find]
 include = ["pocket_coffea*"]

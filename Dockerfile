@@ -5,6 +5,9 @@ ARG CLUSTER=lxplus-cc7
 
 ADD . .
 
+# keras (extra "ml") needs a backend; torch comes with the base image
+ENV KERAS_BACKEND=torch
+
 RUN echo "=======================================" && \
     echo "Installing PocketCoffea" && \
     echo "on cluster environment: $CLUSTER" && \
@@ -19,4 +22,4 @@ RUN echo "=======================================" && \
     fi && \
     echo "Installing PocketCoffea" && \
     python -m pip install "setuptools<71" && \
-    python -m pip install . --verbose
+    python -m pip install ".[dask,ml,law,parsl,parton,test]" --verbose

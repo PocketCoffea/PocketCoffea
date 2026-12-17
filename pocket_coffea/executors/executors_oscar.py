@@ -7,8 +7,6 @@ from .executors_base import IterativeExecutorFactory, FuturesExecutorFactory
 from pocket_coffea.utils.network import check_port
 
 from pocket_coffea.parameters.dask_env import setup_dask
-import dask.config
-from dask_jobqueue import HTCondorCluster
         
 class DaskExecutorFactory(ExecutorFactoryABC):
 
