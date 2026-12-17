@@ -1,20 +1,17 @@
 import os
-import sys
 import socket
 import subprocess
 from coffea import processor as coffea_processor
 from .executors_base import ExecutorFactoryABC
 from .executors_manual_jobs import (
-    SHARED_CONFIG_NAME,
     ExecutorFactoryManualABC,
-    write_inner_run_options,
+    build_job_script,  # noqa: F401 (kept importable from here)
+    get_worker_env,
 )
 from .executors_base import IterativeExecutorFactory, FuturesExecutorFactory
 from pocket_coffea.utils.network import check_port
 from pocket_coffea.parameters.dask_env import setup_dask
 from pocket_coffea.utils.configurator import Configurator
-import pocket_coffea
-import yaml
 import json
 from statistics import median
 import click
@@ -60,46 +57,6 @@ def build_condor_job_state(per_job_chunksize, per_job_queue, cpus, memory):
         for i, (chunksize, queue) in enumerate(zip(per_job_chunksize, per_job_queue))
     }
 
-
-def get_worker_env(run_options,x509_path,exec_name="dask"):
-    env_worker = [
-        'export XRD_RUNFORKHANDLER=1',
-        'export MALLOC_TRIM_THRESHOLD_=0'        ,
-        ]
-    if exec_name == "dask":
-        env_worker.append('ulimit -u unlimited')
-
-    if not run_options['ignore-grid-certificate']:
-        env_worker.append(f'export X509_USER_PROXY={x509_path}')
-    
-    # Adding list of custom setup commands from user defined run options
-    if run_options.get("custom-setup-commands", None):
-        env_worker += run_options["custom-setup-commands"]
-
-    # Now checking for conda environment  conda-env:true
-    if run_options.get("conda-env", False):
-        env_worker.append(f'export PATH={os.environ["CONDA_PREFIX"]}/bin:$PATH')
-        if "CONDA_ROOT_PREFIX" in os.environ:
-            env_worker.append(f"{os.environ['CONDA_ROOT_PREFIX']} activate {os.environ['CONDA_DEFAULT_ENV']}")
-        elif "MAMBA_ROOT_PREFIX" in os.environ:
-            env_worker.append(f"{os.environ['MAMBA_ROOT_PREFIX']} activate {os.environ['CONDA_DEFAULT_ENV']}")
-        else:
-            raise Exception("CONDA prefix not found in env! Something is wrong with your conda installation if you want to use conda in the dask cluster.")
-
-    # if local-virtual-env: true the dask job is configured to pickup
-    # the local virtual environment. 
-    if run_options.get("local-virtualenv", False):
-        env_worker.append(f"source {sys.prefix}/bin/activate")
-        if exec_name == "dask":
-            env_worker.append(f"export PYTHONPATH={sys.prefix}/lib:$PYTHONPATH")
-        elif exec_name == "condor":
-            if os.getenv("PYTHONPATH"):
-                pythonpath = os.getenv("PYTHONPATH")
-            else:
-                pythonpath = "/".join(pocket_coffea.__file__.split("/")[:-2])
-            env_worker.append(f"export PYTHONPATH={pythonpath}")
-
-    return env_worker
 
 class DaskExecutorFactory(ExecutorFactoryABC):
 
@@ -182,208 +139,6 @@ class DaskExecutorFactory(ExecutorFactoryABC):
 
 #--------------------------------------------------------------------
 # Manual jobs executor
-
-def build_job_script(
-    env_extras,
-    abs_jobdir_path,
-    abs_output_path,
-    copy_command,
-    runnercmd,
-    inner_yaml_basename,
-    split_by_category,
-    cores_per_worker,
-    timeit=False,
-    timeit_dir=None,
-    timeit_copy_command=None,
-):
-    '''Build the per-job HTCondor wrapper (job.sh) as a string.
-
-    Extracted from ExecutorFactoryCondorCERN.submit_jobs so the generated script can be
-    unit-tested without a live condor submission. The job id is passed to the wrapper as
-    ``$1`` and captured once into ``$JOBID`` so it is available inside ``run_with_retries``
-    (where bare ``$1`` refers to the *function's* first argument — the command string —
-    not the job id, which used to corrupt the flag-file names on copy failure).
-
-    In split-by-category mode the split runs inside the job-local ``output/`` scratch dir
-    (never the shared final dir) and every step is exit-checked, so a split/copy failure
-    marks the job ``.failed`` instead of silently reporting ``.done``.
-    '''
-    if split_by_category:
-        splitcommands = f'''
-    cd output || {{ echo 'cd output failed'; rm $JOBDIR/job_$JOBID.running; touch $JOBDIR/job_$JOBID.failed; exit 1; }}
-    split-output output_all.coffea -b category -o output.coffea || {{ echo 'split-output failed'; rm $JOBDIR/job_$JOBID.running; touch $JOBDIR/job_$JOBID.failed; exit 1; }}
-    rm -f output_all.coffea
-    for f in *.coffea; do
-        run_with_retries "{copy_command} $f {abs_output_path}/${{f%.coffea}}_job_$JOBID.coffea"
-    done
-    cd ..
-'''
-    else:
-        splitcommands = f'run_with_retries "{copy_command} output/output_all.coffea {abs_output_path}/output_job_$JOBID.coffea"'
-
-    timeitcommands = ""
-    if timeit:
-        timeitcommands = f'''\n    mkdir -p timeit\n    if compgen -G "timeit/*.json" > /dev/null; then\n        for f in timeit/*.json; do\n            run_with_retries "{timeit_copy_command} \\\"$f\\\" {timeit_dir}/"\n        done\n    fi\n'''
-
-    script = f"""#!/bin/bash
-{env_extras}
-
-JOBDIR={abs_jobdir_path}
-JOBID="$1"
-MAX_XROOTD_REWRITES=10
-cleanup_started=0
-
-terminate_child_group() {{
-    if [[ -z "${{child:-}}" ]]; then
-        return 0
-    fi
-    local group_gone=0
-    if [[ -n "${{child_pgid:-}}" ]]; then
-        kill -TERM -- "-${{child_pgid}}" 2>/dev/null || true
-        for _ in {{1..50}}; do
-            if ! kill -0 -- "-${{child_pgid}}" 2>/dev/null; then
-                group_gone=1
-                break
-            fi
-            sleep 0.1
-        done
-        if [ "$group_gone" -eq 0 ]; then
-            kill -KILL -- "-${{child_pgid}}" 2>/dev/null || true
-            for _ in {{1..20}}; do
-                if ! kill -0 -- "-${{child_pgid}}" 2>/dev/null; then
-                    group_gone=1
-                    break
-                fi
-                sleep 0.1
-            done
-        fi
-    else
-        kill -TERM "$child" 2>/dev/null || true
-        group_gone=1
-    fi
-    wait "$child" 2>/dev/null || true
-    if [[ -n "${{child_pgid:-}}" ]]; then
-        group_gone=0
-        for _ in {{1..20}}; do
-            if ! kill -0 -- "-${{child_pgid}}" 2>/dev/null; then
-                group_gone=1
-                break
-            fi
-            sleep 0.1
-        done
-    fi
-    child=""
-    child_pgid=""
-    if [ "$group_gone" -eq 1 ]; then
-        return 0
-    fi
-    return 1
-}}
-
-cleanup() {{
-    trap - TERM INT
-    if [ "$cleanup_started" -eq 1 ]; then
-        return
-    fi
-    cleanup_started=1
-    echo "Termination signal received."
-    if ! terminate_child_group; then
-        rm -f "$JOBDIR/job_$JOBID.running" "$JOBDIR/job_$JOBID.idle"
-        touch "$JOBDIR/job_$JOBID.failed"
-        echo "Worker process-group cleanup failed; job marked failed." >&2
-        exit 1
-    fi
-    rm -f "$JOBDIR/job_$JOBID.running" "$JOBDIR/job_$JOBID.idle"
-    touch "$JOBDIR/job_$JOBID.timeout"
-    echo "Marked job as timeout."
-    exit 0
-}}
-
-trap cleanup TERM INT
-
-run_with_retries() {{
-    local cmd="$*"
-    for i in {{1..10}}; do
-        setsid bash -c "$cmd" &
-        child=$!
-        child_pgid=$child
-        wait "$child"
-        command_status=$?
-        child=""
-        child_pgid=""
-        [ $command_status -eq 0 ] && return 0
-        sleep 10
-    done
-    echo "$cmd failed after 10 attempts."
-    rm -f $JOBDIR/job_$JOBID.running
-    touch $JOBDIR/job_$JOBID.failed
-    exit 1
-}}
-
-rm -f $JOBDIR/job_$JOBID.idle
-
-if [ "$4" -gt 1 ]; then
-    EXECUTOR_ARGS=(--executor futures --scaleout "$4")
-else
-    EXECUTOR_ARGS=(--executor iterative)
-fi
-
-echo "Starting job $JOBID"
-touch $JOBDIR/job_$JOBID.running
-
-attempt=0
-job_succeeded=0
-failed_xrootd_sites="$_CONDOR_SCRATCH_DIR/failed_xrootd_sites.txt"
-while true; do
-    attempt_log="$_CONDOR_SCRATCH_DIR/job_attempt_${{attempt}}.out"
-    echo "Runner attempt $attempt"
-    setsid {runnercmd} --cfg {SHARED_CONFIG_NAME} --fileset "$2" -o output "${{EXECUTOR_ARGS[@]}}" --chunksize "$3" --custom-run-options {inner_yaml_basename}{' --timeit --_timeit-worker' if timeit else ''} > "$attempt_log" 2>&1 &
-    child=$!
-    child_pgid=$child
-    wait "$child"
-    runner_status=$?
-    child=""
-    child_pgid=""
-    cat "$attempt_log"
-    if [ $runner_status -eq 0 ]; then
-        job_succeeded=1
-        break
-    fi
-    if [ $attempt -ge $MAX_XROOTD_REWRITES ]; then
-        echo "Reached the maximum number of XRootD recovery attempts ($MAX_XROOTD_REWRITES)."
-        break
-    fi
-    setsid python -m pocket_coffea.scripts.rewrite_xrootd_site --config "$2" --log "$attempt_log" --failed-sites-file "$failed_xrootd_sites" &
-    child=$!
-    child_pgid=$child
-    wait "$child"
-    rewrite_status=$?
-    child=""
-    child_pgid=""
-    if [ $rewrite_status -eq 0 ]; then
-        echo "XRootD site rewrite changed the config. Rerunning job $JOBID."
-        attempt=$((attempt + 1))
-        continue
-    fi
-    break
-done
-
-if [ $job_succeeded -eq 1 ]; then
-    echo 'Job successful'
-    {splitcommands}
-    {timeitcommands}
-    rm $JOBDIR/job_$JOBID.running
-    touch $JOBDIR/job_$JOBID.done
-else
-    echo 'Job failed'
-    rm $JOBDIR/job_$JOBID.running
-    touch $JOBDIR/job_$JOBID.failed
-fi
-echo 'Done'
-"""
-
-    return script
-
 
 class ExecutorFactoryCondorCERN(ExecutorFactoryManualABC):
     def get(self):
@@ -539,105 +294,18 @@ class ExecutorFactoryCondorCERN(ExecutorFactoryManualABC):
         }
         return self.write_job_inputs(splits, jobs_config)
 
-    def submit_jobs(self, jobs_config):
-        '''Prepare job config and script and submit the jobs to the cluster'''
-        
-        abs_output_path = os.path.abspath(self.outputdir)
+    def write_job_files(self):
+        '''Write the job script, the submit files and the state file read by check-jobs'''
         abs_jobdir_path = os.path.abspath(self.jobs_dir)
         os.makedirs(f"{self.jobs_dir}/logs", exist_ok=True)
         
-        env_extras_list = get_worker_env(
-            self.run_options, getattr(self, "x509_path", ""), "condor"
-        )
-        env_extras= "\n".join(env_extras_list)
-
-        if os.getenv("PYTHONPATH"):
-            pythonpath = os.getenv("PYTHONPATH")
-        else:
-            pythonpath = "/".join(pocket_coffea.__file__.split("/")[:-2])        
-
-        copy_command = "cp"
-        eos_prefix = self.run_options["eos-prefix"]
-        if abs_output_path.startswith("/eos/"):
-            abs_output_path = eos_prefix + abs_output_path
-        if abs_output_path.startswith(eos_prefix):
-            copy_command = "xrdcp -f"
-
-        timeit = bool(self.run_options.get("timeit", False))
-        timeit_dir = self.run_options.get("_timeit-dir")
-        timeit_destination = timeit_dir
-        timeit_copy_command = "cp -f"
-        if timeit:
-            os.makedirs(timeit_dir, exist_ok=True)
-            if timeit_dir.startswith("/eos/"):
-                timeit_destination = eos_prefix + timeit_dir
-                timeit_copy_command = "xrdcp -f"
-
-        # Handle columns
-        columncommand = ""
-        if len(self.config.columns) > 0 and "dump_columns_as_arrays_per_chunk" in self.config.workflow_options:
-            column_out_dir = self.config.workflow_options["dump_columns_as_arrays_per_chunk"]
-            if not os.path.isabs(column_out_dir) and not column_out_dir.startswith(eos_prefix):
-                # If the config contains an absolute path, then the
-                # parquets are written directly to disk (e.g. eos.)
-                # This may be unstable, but not much to do at the executor level.
-                # Otherwise, check that the directory exists and then copy the directory to outputdir
-                columncommand = f'[ -d "{column_out_dir}" ] && run_with_retries "{copy_command} -r {column_out_dir} {abs_output_path}"'
-
-        runnerpath = f"{pythonpath}/pocket_coffea/scripts/runner.py"
-        if os.path.isfile(runnerpath):
-            runnercmd = "python " + runnerpath
-        else:
-            runnercmd = "pocket-coffea run"
-
-        # Persist the inner-relevant run-option overrides (e.g. skip-bad-files)
-        # so the *inner* pocket-coffea call running on the worker can honour
-        # them via --custom-run-options. The YAML is whitelisted to keep
-        # outer-only keys (worker-image, queue, cores-per-worker, ...) from
-        # leaking through.
-        inner_yaml_path = write_inner_run_options(self.jobs_dir, self.run_options)
-        inner_yaml_basename = os.path.basename(inner_yaml_path)
-        transfer_input_files = [
-            f"{abs_jobdir_path}/fileset_job_$(ProcId).json",
-            f"{abs_jobdir_path}/{SHARED_CONFIG_NAME}",
-            f"{abs_jobdir_path}/job.sh",
-            f"{abs_jobdir_path}/{inner_yaml_basename}",
-        ]
-        if not self.run_options["ignore-grid-certificate"]:
-            transfer_input_files.insert(1, self.x509_path)
-
-        # Build the per-job wrapper (extracted into build_job_script so it is unit-testable).
-        script = build_job_script(
-            env_extras=env_extras,
-            abs_jobdir_path=abs_jobdir_path,
-            abs_output_path=abs_output_path,
-            copy_command=copy_command,
-            runnercmd=runnercmd,
-            inner_yaml_basename=inner_yaml_basename,
-            split_by_category=self.run_options["split-by-category"],
-            cores_per_worker=self.run_options["cores-per-worker"],
-            timeit=timeit,
-            timeit_dir=timeit_destination,
-            timeit_copy_command=timeit_copy_command,
-        )
-        with open(f"{self.jobs_dir}/job.sh", "w") as f:
-            f.write(script)
-
-        # Resolve per-job chunksize. Accepts a scalar or a per-sample dict.
-        # See ExecutorFactoryManualABC._resolve_chunksize_for_job.
-        chunksize_cfg = self.run_options['chunksize']
-        self._validate_chunksize_keys(chunksize_cfg, self.filesets)
-        per_job_chunksize = [self._resolve_chunksize_for_job(chunksize_cfg, split)
-                             for split in self._splits]
+        self.write_job_script()
+        per_job_chunksize = self.resolve_chunksizes()
         per_job_queue = getattr(
             self, "_per_job_queue", [self.run_options["queue"]] * len(per_job_chunksize)
         )
         if len(per_job_queue) != len(per_job_chunksize):
             raise ValueError("per_job_chunksize and per_job_queue must have the same length")
-        if len(set(per_job_chunksize)) > 1:
-            print(f"[chunksize] Per-job chunksize varies (min={min(per_job_chunksize)}, "
-                  f"max={max(per_job_chunksize)}); HTCondor `queue chunksize from arglist.txt` "
-                  f"will inject the right value per job.")
 
         # Writing the jid file as the htcondor python submission does not work in the singularity
         sub = {
@@ -650,11 +318,11 @@ class ExecutorFactoryCondorCERN(ExecutorFactoryManualABC):
             '+JobFlavour': '"$(QUEUE)"',
             'RequestCpus' : self.run_options['cores-per-worker'],
             'RequestMemory' : f"{self.run_options['mem-per-worker']}",
-            'arguments': f"$(ProcId) fileset_job_$(ProcId).json $(chunksize) {self.run_options['cores-per-worker']}",
+            'arguments': " ".join(self.job_arguments("$(ProcId)", "$(chunksize)", self.run_options["cores-per-worker"])),
             'should_transfer_files':'YES',
             'when_to_transfer_output' : 'ON_EXIT',
             'transfer_output_files' : '',
-            'transfer_input_files' : ",".join(transfer_input_files),
+            'transfer_input_files' : ",".join(self.job_input_files("$(ProcId)")),
             'on_exit_remove': '(ExitBySignal == False) && (ExitCode == 0)',
             'max_retries' : self.run_options["retries"],
             'requirements' : 'Machine =!= LastRemoteHost'
@@ -693,21 +361,22 @@ class ExecutorFactoryCondorCERN(ExecutorFactoryManualABC):
             "+JobFlavour": '"$(QUEUE)"',
             "RequestCpus": "$(CPUS)",
             "RequestMemory": "$(MEMORY)",
-            "arguments": "$(PROC) fileset_job_$(PROC).json $(CHUNKSIZE) $(CPUS)",
-            "transfer_input_files": ",".join(
-                path.replace("$(ProcId)", "$(PROC)") for path in transfer_input_files
-            ),
+            "arguments": " ".join(self.job_arguments("$(PROC)", "$(CHUNKSIZE)", "$(CPUS)")),
+            "transfer_input_files": ",".join(self.job_input_files("$(PROC)")),
         })
         with open(f"{self.jobs_dir}/resubmit.sub", "w") as f:
             for k, v in resubmit_sub.items():
                 f.write(f"{k} = {v}\n")
 
+    def submit_jobs(self, jobs_config):
+        '''Submit the jobs to the cluster'''
+        abs_jobdir_path = os.path.abspath(self.jobs_dir)
         dry_run = self.run_options.get("dry-run", False)
         if dry_run:
             print(f"Dry run, not submitting jobs. You can find all files: {abs_jobdir_path}")
             return
         idle_markers = []
-        for i, _ in enumerate(per_job_chunksize):
+        for i in range(len(self._splits)):
             marker = f"{self.jobs_dir}/job_{i}.idle"
             open(marker, "w").close()
             idle_markers.append(marker)

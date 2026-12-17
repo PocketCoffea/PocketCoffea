@@ -13,6 +13,7 @@ import dask.config
 from dask_jobqueue import HTCondorCluster
 
 from .executors_manual_jobs import (
+    FILESET_FILE_NAME,
     SHARED_CONFIG_NAME,
     write_inner_run_options,
 )
@@ -121,10 +122,11 @@ class ExecutorFactoryCondorUMD(ExecutorFactoryManualABC):
         }
         return self.write_job_inputs(splits, jobs_config)
 
-    def submit_jobs(self, jobs_config):
-        '''Prepare job config and script and submit the jobs to the cluster'''
-        
-        abs_output_path = os.path.abspath(self.outputdir)
+    def job_arguments(self, job_id, chunksize, cores):
+        return [str(job_id), FILESET_FILE_NAME.format(job_id), os.path.abspath(self.outputdir), str(chunksize)]
+
+    def write_job_files(self):
+        '''Write the job script, the submit files and the state file read by check-jobs'''
         abs_jobdir_path = os.path.abspath(self.jobs_dir)
         os.makedirs(f"{self.jobs_dir}/logs", exist_ok=True)
 
@@ -169,12 +171,6 @@ echo 'Done'"""
             f.write(script)
 
         # Writing the jid file as the htcondor python submission does not work in the singularity
-        transfer_input_files = [f"{abs_jobdir_path}/fileset_job_$(ProcId).json",
-                                f"{abs_jobdir_path}/{SHARED_CONFIG_NAME}",
-                                f"{abs_jobdir_path}/job.sh",
-                                f"{abs_jobdir_path}/{inner_yaml_basename}"]
-        if not self.run_options.get("ignore-grid-certificate", False):
-            transfer_input_files.insert(1, self.x509_path)
         sub = {
             'Executable': "job.sh",
             'Error': f"{abs_jobdir_path}/logs/job_$(ClusterId).$(ProcId).err",
@@ -185,10 +181,10 @@ echo 'Done'"""
             '+MaxRuntime' : self.run_options['max-run-time'],
             'RequestCpus' : self.run_options['cores-per-worker'],
             'RequestMemory' : f"{self.run_options['mem-per-worker']}",
-            'arguments': f"$(ProcId) fileset_job_$(ProcId).json {abs_output_path} $(chunksize)",
+            'arguments': " ".join(self.job_arguments("$(ProcId)", "$(chunksize)", self.run_options["cores-per-worker"])),
             'should_transfer_files':'YES',
             'when_to_transfer_output' : 'ON_EXIT',
-            'transfer_input_files' : ",".join(transfer_input_files),
+            'transfer_input_files' : ",".join(self.job_input_files("$(ProcId)")),
             'on_exit_remove': '(ExitBySignal == False) && (ExitCode == 0)',
             'max_retries' : self.run_options["max-retries"],
             'requirements' : 'Machine =!= LastRemoteHost',
@@ -197,15 +193,7 @@ echo 'Done'"""
 
         }
 
-        # Resolve per-job chunksize: accepts a scalar or per-sample dict.
-        chunksize_cfg = self.run_options['chunksize']
-        self._validate_chunksize_keys(chunksize_cfg, self.filesets)
-        per_job_chunksize = [self._resolve_chunksize_for_job(chunksize_cfg, split)
-                             for split in self._splits]
-        if len(set(per_job_chunksize)) > 1:
-            print(f"[chunksize] Per-job chunksize varies (min={min(per_job_chunksize)}, "
-                  f"max={max(per_job_chunksize)}); HTCondor `queue chunksize from arglist.txt` "
-                  f"will inject the right value per job.")
+        per_job_chunksize = self.resolve_chunksizes()
 
         # HTCondor inline `queue <var> from ( ... )` form: one job per item, with
         # the per-job value made available as $(chunksize) in the arguments line.
@@ -225,10 +213,8 @@ echo 'Done'"""
             "Log": f"{abs_jobdir_path}/logs/job_$(ClusterId).$(PROC).log",
             "RequestCpus": "$(CPUS)",
             "RequestMemory": "$(MEMORY)",
-            "arguments": f"$(PROC) fileset_job_$(PROC).json {abs_output_path} $(CHUNKSIZE)",
-            "transfer_input_files": ",".join(
-                path.replace("$(ProcId)", "$(PROC)") for path in transfer_input_files
-            ),
+            "arguments": " ".join(self.job_arguments("$(PROC)", "$(CHUNKSIZE)", "$(CPUS)")),
+            "transfer_input_files": ",".join(self.job_input_files("$(PROC)")),
         })
         with open(f"{self.jobs_dir}/resubmit.sub", "w") as f:
             for k, v in resubmit_sub.items():
@@ -247,12 +233,15 @@ echo 'Done'"""
             import json
             json.dump(job_state, f, indent=2, sort_keys=True)
 
+    def submit_jobs(self, jobs_config):
+        '''Submit the jobs to the cluster'''
+        abs_jobdir_path = os.path.abspath(self.jobs_dir)
         dry_run = self.run_options.get("dry-run", False)
         if dry_run:
             print(f"Dry run, not submitting jobs. You can find all files: {abs_jobdir_path}")
             return
         idle_markers = []
-        for i, _ in enumerate(per_job_chunksize):
+        for i in range(len(self._splits)):
             marker = f"{self.jobs_dir}/job_{i}.idle"
             open(marker, "w").close()
             idle_markers.append(marker)

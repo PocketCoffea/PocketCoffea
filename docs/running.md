@@ -409,6 +409,44 @@ worker, so on LPC every job keeps the `.idle` flag it was created with, and
 `output_job_{i}.coffea` instead: non-empty means success, zero-length is the placeholder
 left behind by a failed job.
 
+#### Preparing jobs without submitting them
+
+A workflow that submits the jobs itself (law, DAGMan, another batch system) can let PocketCoffea prepare
+them. `prepare` writes the jobs directory described above and returns the jobs; it submits nothing and does
+not copy the grid proxy:
+
+```python
+import os
+
+from pocket_coffea.executors.executors_manual_jobs import PrepareOnlyExecutorFactory
+from pocket_coffea.utils.utils import load_config
+
+os.makedirs("output")
+config = load_config("config.py", outputdir="output")    # saves configurator.pkl, which merge-outputs reads
+run_options = {
+    "max-events-per-job": 500_000,       # or a per-sample dict, or scaleout
+    "chunksize": 100_000,                # or a per-sample dict
+    "cores-per-worker": 1,
+    "ignore-grid-certificate": True,     # the jobs need no grid proxy
+    "jobs-dir": "jobs", "job-name": "ttbar",    # must not exist yet
+}
+factory = PrepareOnlyExecutorFactory(run_options, outputdir="output")
+for job in factory.prepare(config, config.filesets, "output"):
+    my_submit(job.script, job.arguments, job.input_files)
+```
+
+Each `PreparedJob` has its `index`, `fileset`, `chunksize`, `script`, `arguments`, `input_files` and `output_file`.
+Start the script with the arguments in a directory that contains a copy of the input files. The jobs must see the
+jobs directory and the output directory at the same paths. Judge a job by its `job_{i}.done` or `job_{i}.failed`
+flag file, not by the exit status of the script. `check-jobs` shows the status of these jobs but does not resubmit
+them, and `merge-outputs -jc` merges their outputs.
+
+The factories of `condor@lxplus` and `condor@rubin` have the same method. There `prepare` also writes the HTCondor
+submit files, like `dry-run: true`, so the jobs can be submitted later with `condor_submit jobs_all.sub` and
+recovered with `check-jobs`. If the jobs use a grid proxy, one must be valid when they are prepared, and
+`factory.setup()` copies it to `$HOME`, where the jobs look for it: call it before submitting them.
+`condor@lpc` does not support `prepare`.
+
 #### Submitting jobs
 
 ```bash
