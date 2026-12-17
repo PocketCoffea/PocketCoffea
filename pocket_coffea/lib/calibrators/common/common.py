@@ -10,6 +10,7 @@ from pocket_coffea.lib.leptons import (
     get_ele_scaled_etdependent, 
     get_ele_smeared_etdependent
     )
+from pocket_coffea.utils.record_fields import with_fields
 from pocket_coffea.utils.utils import get_random_seed, get_nano_version
 import copy
 from omegaconf import OmegaConf
@@ -363,21 +364,18 @@ class JetsCalibrator(Calibrator):
         if jet_coll_name not in self.jets_calibrated:
             raise ValueError(f"Jet collection {jet_coll_name} not found in the calibrated jets.")
         # Apply the variation to the jets. Re-sorting is handled uniformly by calibrate.
-        if direction == "up":
-            out[jet_coll_name]["pt"] = self.jets_calibrated[jet_coll_name][f"pt_{variation_type}_up"]
-            out[jet_coll_name]["mass"] = self.jets_calibrated[jet_coll_name][f"mass_{variation_type}_up"]
-        elif direction == "down":
-            out[jet_coll_name]["pt"] = self.jets_calibrated[jet_coll_name][f"pt_{variation_type}_down"]
-            out[jet_coll_name]["mass"] = self.jets_calibrated[jet_coll_name][f"mass_{variation_type}_down"]
+        nominal = self.jets_calibrated[jet_coll_name]
+        pt = nominal[f"pt_{variation_type}_{direction}"]
+        # The new fields are set together at the end: each assignment rebuilds the whole jets
+        varied = {"pt": pt, "mass": nominal[f"mass_{variation_type}_{direction}"]}
 
         # Factor bookkeeping must follow the selected variation as well as pt.
         # MET can then remove JER independently without removing a JES shift.
         # Every variation named JER* (e.g. an analysis split of JER in |eta|) is a JER shift.
-        nominal = self.jets_calibrated[jet_coll_name]
-        ratio = ak.where(nominal.pt != 0, out[jet_coll_name].pt / nominal.pt, 1.)
+        ratio = ak.where(nominal.pt != 0, pt / nominal.pt, 1.)
         factor = "jer_factor" if variation_type.upper().startswith("JER") else "jec_factor"
         if factor in nominal.fields:
-            out[jet_coll_name][factor] = nominal[factor] * ratio
+            varied[factor] = nominal[factor] * ratio
 
         # Keep the rawFactor consistent with the varied pt. The raw pt is invariant, so
         # rawFactor = 1 - pt_raw/pt, exactly as initialize() computes it for the nominal.
@@ -385,11 +383,8 @@ class JetsCalibrator(Calibrator):
         # derives the JEC factor or the raw pt from rawFactor -- notably the type-1 MET
         # recompute -- would be wrong for the variation. This is element-wise, so the
         # subsequent uniform re-sort in calibrate() carries the updated rawFactor along.
-        out[jet_coll_name]["rawFactor"] = ak.where(
-            out[jet_coll_name]["pt"] != 0,
-            1 - out[jet_coll_name]["pt_raw"] / out[jet_coll_name]["pt"],
-            0,
-        )
+        varied["rawFactor"] = ak.where(pt != 0, 1 - nominal["pt_raw"] / pt, 0)
+        out[jet_coll_name] = with_fields(out[jet_coll_name], varied)
 
 class JetsSoftdropMassCalibrator(Calibrator):
     """

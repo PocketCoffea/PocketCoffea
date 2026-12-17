@@ -8,6 +8,7 @@ from omegaconf import OmegaConf
 from pocket_coffea.lib.correction_cache import load_correction_set
 from coffea.jetmet_tools import  CorrectedMETFactory
 from correctionlib.schemav2 import Correction, CorrectionSet
+from ..utils.record_fields import with_fields
 from ..utils.utils import get_nano_version, replace_at_indices
 
 
@@ -1189,6 +1190,8 @@ def jet_correction_corrlib(
     if jes_syst:
         # loop over all JES variations
         jes_strings = [s[4:] for s in variations if s.startswith("JES")]
+        # set on the jets together after the loop: each assignment rebuilds the whole jets
+        varied = {}
         for jes_vari in jes_strings:
             # If Regrouped variations are wanted, the Regrouped_ name must be used in the config
             tag_jec_syst = "_".join([jec_tag, jes_vari, jet_type])
@@ -1206,10 +1209,11 @@ def jet_correction_corrlib(
             corr_up_variation = 1 + sf_delta
             corr_down_variation = 1 - sf_delta
 
-            jets[f"pt_JES_{jes_vari}_up"] = jets.pt * corr_up_variation
-            jets[f"pt_JES_{jes_vari}_down"] = jets.pt * corr_down_variation
-            jets[f"mass_JES_{jes_vari}_up"] = jets.mass * corr_up_variation
-            jets[f"mass_JES_{jes_vari}_down"] = jets.mass * corr_down_variation
+            varied[f"pt_JES_{jes_vari}_up"] = jets.pt * corr_up_variation
+            varied[f"pt_JES_{jes_vari}_down"] = jets.pt * corr_down_variation
+            varied[f"mass_JES_{jes_vari}_up"] = jets.mass * corr_up_variation
+            varied[f"mass_JES_{jes_vari}_down"] = jets.mass * corr_down_variation
+        jets = with_fields(jets, varied)
     jets_jagged = ak.unflatten(jets, counts)
     return jets_jagged
 

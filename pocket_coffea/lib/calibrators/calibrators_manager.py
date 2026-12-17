@@ -3,6 +3,8 @@ from collections import defaultdict
 from typing import List
 import copy
 
+from pocket_coffea.utils.record_fields import set_fields
+
 
 class CalibratorsManager():
     """
@@ -76,14 +78,8 @@ class CalibratorsManager():
 
     def reset_events_to_original(self, events):
         '''Take the original collection and reset the events to that, practically undoing any calibration'''
-        for col in self.original_coll:
-            if "." not in col:
-                # If the col is not in the format "collection.field", we store it as is
-                events[col] = self.original_coll[col]
-            else:
-                # If the col is in the format "collection.field", we need to split it
-                collection, field = col.split(".")
-                events[collection, field] = self.original_coll[col]
+        # All at once: each assignment would rebuild the whole events record
+        set_fields(events, self.original_coll)
 
         # Clear the original collection ict
         self.original_coll.clear()
@@ -117,28 +113,20 @@ class CalibratorsManager():
             for col in colls:
                 if col not in calibrator.calibrated_collections:
                     raise ValueError(f"Calibrator {calibrator.name} is trying to calibrated a collection that it does not declare to handle:{col}. ")
-                if "." not in col:
-                    if col not in self.original_coll:     
-                        try:
-                            # If the collection is not in the original collection, we store it
-                            self.original_coll[col] = copy.copy(events[col])  # store soft link
-                        except ValueError:
-                            # This means that the column is not present in the events and it is created by the calibrator
-                            # and it is not a problem
-                            pass
-                    # replacing the value
-                    events[col] = colls[col]
-                else:
-                    # If the col is in the format "collection.field", we need to split it
-                    collection, field = col.split(".")
-                    if col not in self.original_coll:
-                        try:
-                            self.original_coll[col] = copy.copy(events[collection, field]) 
-                        except ValueError:
-                            # This means that the column is not present in the events and it is created by the calibrator
-                            # and it is not a problem
-                            pass
-                    events[collection, field] = colls[col]
+                if col not in self.original_coll:
+                    # "collection" or "collection.field"
+                    where = tuple(col.split(".")) if "." in col else col
+                    try:
+                        # If the collection is not in the original collection, we store it
+                        self.original_coll[col] = copy.copy(events[where])  # store soft link
+                    except (ValueError, IndexError):
+                        # The column is not present in the events (awkward 1 raises ValueError,
+                        # awkward 2 FieldNotFoundError, an IndexError): it is created by the
+                        # calibrator, and it is not a problem
+                        pass
+            # Replace the values, all at once: each assignment would rebuild the whole events
+            # record. Done before the next calibrator, which can read the new values.
+            set_fields(events, colls)
             # Keep track of the calibrators applied
             applied_calibrators.append(calibrator.name)
         return events
