@@ -8,6 +8,8 @@ import yaml
 
 # ~1700 jobs with their file lists: the pure-python dumper takes ~12 s.
 _Dumper = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
+# Same result as yaml.safe_load, several times faster on a file of this size.
+_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 def split_fileset(filesets, n):
@@ -25,6 +27,12 @@ def split_fileset(filesets, n):
             chunk.setdefault(dataset, {"files": [], "metadata": filesets[dataset]["metadata"]})["files"].append(f)
         chunks.append(chunk)
     return chunks
+
+
+def load_jobs_config(path):
+    '''Read a jobs_config.yaml file.'''
+    with open(path) as f:
+        return yaml.load(f, Loader=_Loader)
 
 
 def save_jobs_config(jobs_dir, jobs_config):

@@ -15,6 +15,7 @@ import pickle
 from glob import glob
 import psutil, gc
 from fnmatch import fnmatch
+from pocket_coffea.utils.job_split import load_jobs_config
 mem_threshold = 0.5 # ~50% + memory needed to dump files, is the empirical threshold on lxplus
 
 
@@ -129,8 +130,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
 
         # read the job configuration file
         print(f"Reading job configuration file {jobs_config}")
-        with open(jobs_config, 'r') as f:
-            job_config = yaml.safe_load(f)
+        job_config = load_jobs_config(jobs_config)
         if "split_by_category" in job_config:   # Ensure back compatibility
             split_by_category = job_config["split_by_category"]
             if split_by_category:
