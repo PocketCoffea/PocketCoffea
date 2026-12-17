@@ -593,8 +593,8 @@ pocket-coffea check-jobs -j /path/to/output/job --recreate 0,1,3
 pocket-coffea check-jobs -j /path/to/output/job --recreate auto --use-redirector
 ```
 
-If you point `-j` at the parent output directory and it contains a single subfolder
-called `job`, the tool descends into it automatically.
+If you point `-j` at the parent output directory (the runner's `-o`), the tool descends
+into its `job` subfolder automatically.
 
 #### Options
 

@@ -56,7 +56,8 @@ CONTRACT_ERROR = (
 
 def _resolve_jobs_folder(jobs_folder):
     folder = Path(jobs_folder)
-    if len(os.listdir(folder)) == 1 and (folder / "job").is_dir():
+    # The runner's output directory holds job/ next to its log and config.
+    if (folder / "job").is_dir() and not (folder / "jobs_config.yaml").exists():
         return folder / "job"
     return folder
 
