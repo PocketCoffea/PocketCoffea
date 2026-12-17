@@ -10,6 +10,7 @@ def base_path() -> Path:
     return Path(__file__).parent
 
 
+@pytest.mark.requires_eos  # runs a configuration on EOS files
 def test_runner_local(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory):
     """Test the runner script"""
     monkeypatch.chdir(base_path / "test_full_configs/test_subsamples/")
@@ -19,6 +20,7 @@ def test_runner_local(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
     assert (outputdir / "output_all.coffea").exists()
 
 
+@pytest.mark.requires_eos  # runs a configuration on EOS files
 def test_failed_jobs_tracking(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory):
     """Test that failed jobs are tracked when using --process-separately"""
     monkeypatch.chdir(base_path / "test_full_configs/test_subsamples/")
