@@ -74,6 +74,29 @@ Use pytest-cov to generate coverage reports:
 pytest --cov=PocketCoffea
 ```
 
+# Reading the test input files from a local copy or a nearby server
+
+Most of the time of the tests that read NanoAOD files goes into XRootD, often through
+the global redirector. `PC_TEST_FILE_CACHE` redirects those reads. On lxplus, read them
+from CERN EOS, which holds the test inputs:
+
+```bash
+PC_TEST_FILE_CACHE=root://eoscms.cern.ch//eos/cms pytest tests
+```
+
+or copy the input files once to a local directory and read them from there:
+
+```bash
+mkdir /tmp/$USER/pc-test-files
+python tests/fetch_test_files.py /tmp/$USER/pc-test-files   # xrdcp, needs a grid proxy
+PC_TEST_FILE_CACHE=/tmp/$USER/pc-test-files pytest tests
+```
+
+The copies are full files, so the results are the same. A file missing from the directory,
+or that the server cannot open, is read from its original URL; the end of the run lists
+them. Tests that start `pocket-coffea run` in a subprocess (`tests/test_runner.py`) are
+not redirected.
+
 # Building docs
 
 You can build the docs using:
