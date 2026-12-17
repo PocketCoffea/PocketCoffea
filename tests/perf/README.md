@@ -23,6 +23,5 @@ python tests/profiling/profile_hist_fill.py --cfg <cfg> --outdir /tmp/prof --lab
 python tests/profiling/profile_hist_fill.py --compare /tmp/prof/output_before.coffea /tmp/prof/output_after.coffea
 ```
 
-In the profile table, `inner` counts every weight-broadcast request while
-`mask_and_broadcast_weight` counts the actual broadcasts (cache misses), so the ratio
-shows the broadcast cache hit rate.
+In the profile table, `_to_flat_numpy` runs once per histogram axis, `_object_selection`
+once per collection, category and subsample, and `select_weight` once per fill and weight.

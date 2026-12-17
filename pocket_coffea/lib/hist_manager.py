@@ -1,5 +1,6 @@
 import hist
 import awkward as ak
+import numpy as np
 from collections import defaultdict
 from coffea.analysis_tools import PackedSelection
 from typing import List, Tuple
@@ -114,30 +115,45 @@ def get_hist_axis_from_config(ax: Axis):
         )
 
 
-def weights_cache(fun):
+def _to_flat_numpy(data):
     '''
-    Function decorator to cache the broadcast+masked weight, keyed by
-    (category, subsample, variation).
-
-    The cache is used whenever the mask is per-event (ndim==1): both the plain per-event
-    weight (data_structure ndim<=1) and the collection broadcast (data_structure ndim==2)
-    are deterministic functions of (category, subsample, variation) once the caller makes
-    `category` collection-specific for the ndim==2 case (so histograms sharing a
-    collection reuse the broadcast while different collections do not collide).
-
-    A 2D mask (a cut on the collection) is NOT cached: the broadcast then depends on the
-    full collection mask rather than on the cached data_structure.
+    Convert an axis to a 1D numpy array, without any selection. Returns `(values, valid, counts)`:
+    `valid` is False for the missing values (None if nothing is missing), `counts` is the
+    number of objects per event for a collection (None for per-event data).
     '''
-    def inner(self, category, subsample, variation, weight, mask, data_structure):
-        if mask.ndim == 1:
-            name = (category, subsample, variation)
-            if name not in self._weights_cache:
-                self._weights_cache[name] = fun(self, weight, mask, data_structure)
-            return self._weights_cache[name]
-        else:
-            # 2D mask (cut on the collection): do not cache
-            return fun(self, weight, mask, data_structure)
-    return inner
+    counts = None
+    if data.ndim > 1:
+        # A missing list has no objects: ak.flatten drops it
+        counts = ak.to_numpy(ak.fill_none(ak.num(data, axis=1), 0), allow_missing=False)
+        data = ak.flatten(data)
+    values = ak.to_numpy(data, allow_missing=True)
+    valid = None
+    if isinstance(values, np.ma.MaskedArray):
+        valid = ~np.ma.getmaskarray(values)
+        values = np.ma.getdata(values)
+        if valid.all():
+            valid = None
+    return values, valid, counts
+
+
+def _object_selection(mask, counts):
+    '''
+    Select the objects of a collection with a per-event mask or with a mask on the
+    collection itself. Returns the indices of the selected objects in the flattened
+    collection, and the index of the event of each of them.
+    '''
+    if mask.ndim > 1:
+        if not np.array_equal(ak.to_numpy(ak.num(mask, axis=1)), counts):
+            raise ValueError(
+                "The mask and the data have a different number of objects per event: "
+                "a cut on a collection can only be applied to that collection"
+            )
+        object_mask = ak.to_numpy(ak.flatten(mask), allow_missing=False)
+    else:
+        object_mask = np.repeat(ak.to_numpy(mask, allow_missing=False), counts)
+    objects = np.flatnonzero(object_mask)
+    return objects, np.repeat(np.arange(len(counts)), counts)[objects]
+
 
 class HistManager:
     def __init__(
@@ -169,12 +185,6 @@ class HistManager:
         self.available_categories = set(self.categories_config.keys())
         self.available_weights_variations = ["nominal"]
         self.available_shape_variations = []
-        # This dictionary is used to store the weights in some cases for performance reaso
-        self._weights_cache = {}
-        # Caches the ones-like data structure (collection layout after masking) per
-        # (collection, category, subsample) so histograms sharing a collection don't
-        # rebuild it. Both caches are cleared per shape-variation in fill_histograms.
-        self._data_structure_cache = {}
 
         # We take the variations config and we build the available variations
         # for each category and for the whole sample (if MC)
@@ -412,10 +422,6 @@ class HistManager:
                         self.sample + "__" + subsample, category, shape_variation,
                     )
 
-        # Cleaning the per-shape-variation caches between calls.
-        self._weights_cache.clear()
-        self._data_structure_cache.clear()
-
         # Precompute the (category, subsample) event masks and their emptiness ONCE: they
         # do not depend on the histogram, so recomputing `cat_mask & subs_mask` and
         # `ak.sum(mask)==0` for every histogram (as the inner loop used to) is wasteful.
@@ -426,6 +432,9 @@ class HistManager:
             for _subsample, _subs_mask in subs_masks_list:
                 _m = _cat_mask & _subs_mask
                 combined_masks[(_category, _subsample)] = (_m, ak.sum(_m) == 0)
+        # Selected objects per (collection, category, subsample), shared by the histograms
+        # of the same collection.
+        object_selections = {}
 
         # Looping on the histograms to read the values only once
         # Then categories, subsamples and weights are applied and masked correctly
@@ -456,9 +465,8 @@ class HistManager:
             fill_categorical = {}
             fill_numeric = {}
             data_ndim = None
-            # Collection whose (masked) layout the ndim==2 broadcast follows. Used to key
-            # the data-structure and weight-broadcast caches so histograms on the same
-            # collection reuse them while different collections do not collide.
+            # Collection of the ndim==2 axes. Used to share the selection of the objects
+            # between the histograms on the same collection.
             data_coll = None
 
             for ax in histo.axes:
@@ -492,10 +500,9 @@ class HistManager:
                             data = events[ax.coll][ax.field]
                             # pos==None on a collection is the only source of ndim>1 data.
                             # All ndim>1 axes of a histogram must come from the SAME
-                            # collection: the broadcast/data-structure caches assume a
-                            # single per-event layout keyed by `data_coll`, and two
-                            # collections may have different jagged counts per event (which
-                            # would also break the shared flatten/fill). The data_ndim check
+                            # collection: the selection of the objects is shared by all the
+                            # axes and keyed by `data_coll`, and two collections may have
+                            # different jagged counts per event. The data_ndim check
                             # below does NOT catch this since both collections are ndim==2.
                             if data_coll is not None and data_coll != ax.coll:
                                 raise Exception(
@@ -521,8 +528,7 @@ class HistManager:
                         raise Exception(
                             f"Incompatible shapes for Axis {ax} of hist {histo}"
                         )
-                    # If we have multidim data we need to flatten it
-                    # but we will do it after the event masking of each category
+                    # Multidim data is flattened below, once for all the categories
 
                     # Filling the numerical axes
                     fill_numeric[ax.name] = data
@@ -540,9 +546,25 @@ class HistManager:
                     else:
                         raise NotImplementedError()
 
+            # Convert each axis to a flat numpy array once: only the selection changes
+            # between categories and subsamples.
+            counts = None
+            valid = None  # False where any of the axes is missing
+            for field, data in fill_numeric.items():
+                values, ax_valid, ax_counts = _to_flat_numpy(data)
+                if counts is None:
+                    counts = ax_counts
+                elif not np.array_equal(counts, ax_counts):
+                    raise ValueError(
+                        f"The axes of histogram {name} have a different number of objects per event"
+                    )
+                if ax_valid is not None:
+                    valid = ax_valid if valid is None else (valid & ax_valid)
+                fill_numeric[field] = values
+
             # Now the variables have been read for all the events
             # We need now to iterate on categories and subsamples
-            # Mask the events, the weights and then flatten and remove the None correctly
+            # and select the values and the weights
             for category, _cat_mask in cat_masks_list:
                 # Skip categories this histogram does not cover. The category axis is
                 # growth=False and holds only histo.only_categories, so filling any other
@@ -567,21 +589,8 @@ class HistManager:
                     # WARNING!! POTENTIAL PROBLEMATIC BEHAVIOUR
                     # The user must be aware of the behavior.
 
-                    # Cache key for the by-event weight broadcast. Normally the masked
-                    # weight is identical for every histogram in this (category, subsample,
-                    # variation), so the plain category keeps the cache shared. But when a
-                    # 2D category mask is collapsed below, the resulting 1D mask depends on
-                    # this histogram's collapse mode, so the key must be per-histogram.
-                    if data_ndim is not None and data_ndim > 1:
-                        # 2D collection histogram: key the broadcast cache by the
-                        # collection so histograms sharing it reuse the broadcast (used
-                        # only when mask.ndim==1; a 2D mask below is not cached).
-                        weight_cache_cat = f"{category}::coll::{data_coll}"
-                    else:
-                        weight_cache_cat = category
                     if data_ndim == 1 and mask.ndim > 1:
                         if histo.collapse_2D_masks:
-                            weight_cache_cat = f"{category}::collapse::{name}"
                             if histo.collapse_2D_masks_mode == "OR":
                                 mask = ak.any(mask, axis=1)
                             elif histo.collapse_2D_masks_mode == "AND":
@@ -608,55 +617,29 @@ class HistManager:
                                 + "You can configure this behaviour with `collapse_2D_masks_mode='OR'/'AND'` in the histo configuration."
                             )
 
-                    # Mask the variables and flatten them
-                    # save the isnotnone and datastructure
-                    # to be able to broadcast the weight
-                    has_none_mask = False
-                    all_axes_isnotnone = None
-                    has_data_structure = False
-                    data_structure = None
-                    fill_numeric_masked = {}
-                    # loop on the cached numerical filling
-                    for field, data in fill_numeric.items():
-                        masked_data = data[mask]
-                        # For each field we need to mask and flatten
-                        if data_ndim > 1:
-                            # We need to flatten and
-                            # save the data structure for weights propagation
-                            if not has_data_structure:
-                                # ones_like of the masked collection depends only on
-                                # (collection, category, subsample); reuse it across
-                                # histograms sharing the collection.
-                                _ds_key = (data_coll, category, subsample)
-                                data_structure = self._data_structure_cache.get(_ds_key)
-                                if data_structure is None:
-                                    data_structure = ak.ones_like(masked_data)
-                                    self._data_structure_cache[_ds_key] = data_structure
-                                has_data_structure = True
-                            # flatten the data in one dimension
-                            masked_data = ak.flatten(masked_data)
+                    # Select the entries to fill: `entries` are indices in the flat arrays of
+                    # the axes, `entries_event` the event of each entry, for the weights.
+                    if counts is None:
+                        entries = np.flatnonzero(ak.to_numpy(mask, allow_missing=False))
+                        entries_event = entries
+                    elif data_coll is None:
+                        entries, entries_event = _object_selection(mask, counts)
+                    else:
+                        _key = (data_coll, category, subsample)
+                        if _key not in object_selections:
+                            object_selections[_key] = _object_selection(mask, counts)
+                        entries, entries_event = object_selections[_key]
+                    # Remove the entries with a missing value in any of the axes
+                    if valid is not None:
+                        entries_valid = valid[entries]
+                        entries = entries[entries_valid]
+                        entries_event = entries_event[entries_valid]
+                    fill_numeric_masked = {
+                        field: values[entries] for field, values in fill_numeric.items()
+                    }
 
-                        # check isnotnone AFTER the flattening
-                        if not has_none_mask:  # this is the first axis analyzed
-                            all_axes_isnotnone = ~ak.is_none(masked_data)
-                            has_none_mask = True
-                        else:
-                            all_axes_isnotnone = all_axes_isnotnone & (
-                                ~ak.is_none(masked_data)
-                            )
-                        # Save the data for the filling
-                        fill_numeric_masked[field] = masked_data
-
-                    # Now apply the isnone mask to all the numeric fields already masked
-                    for key, value in fill_numeric_masked.items():
-                        # we also convert it to numpy to speedup the hist filling
-                        fill_numeric_masked[key] = ak.to_numpy(
-                            value[all_axes_isnotnone], allow_missing=False
-                        )
-
-                    # Ok, now we have all the numerical axes with
-                    # data that has been masked, flattened
-                    # removed the none value --> now we need weights for each variation
+                    # Ok, now we have all the numerical axes with data that has been
+                    # selected and flattened --> now we need weights for each variation
                     if not histo.no_weights and self.isMC:
                         if shape_variation == "nominal":
                             # if we are working on nominal we fill all the weights variations
@@ -691,29 +674,14 @@ class HistManager:
                                     if self.has_subsamples else 1.
                                 )
 
-                                # Broadcast and mask the weight (using the cached value if possible)
-                                weight_varied = self.mask_and_broadcast_weight(
-                                    weight_cache_cat,
-                                    subsample,
-                                    variation,
-                                    (weight_varied*weight_sub) if self.has_subsamples else weight_varied,
-                                    mask,
-                                    data_structure,
-                                )
+                                # Select the weight of the event of each entry
+                                weight_varied = self.select_weight(weight_varied, entries, entries_event)
+                                if self.has_subsamples:
+                                    weight_varied = weight_varied * self.select_weight(weight_sub, entries, entries_event)
                                 if custom_weight != None and name in custom_weight:
-                                    weight_varied = weight_varied * self.mask_and_broadcast_weight(
-                                        f"{category}::customW::{name}",
-                                        subsample,
-                                        variation,
-                                        custom_weight[
-                                            name
-                                        ],  # passing the custom weight to be masked and broadcasted
-                                        mask,
-                                        data_structure,
+                                    weight_varied = weight_varied * self.select_weight(
+                                        custom_weight[name], entries, entries_event
                                     )
-
-                                # Then we apply the notnone mask
-                                weight_varied = weight_varied[ak.to_numpy(all_axes_isnotnone)]
                                 # Fill the histogram
                                 try:
                                     self.histograms[subsample][name].hist_obj.fill(
@@ -739,33 +707,17 @@ class HistManager:
                                 continue
                                 
                             # Working on shape variation! only nominal weights
-                            # (also using the cache which is cleaned for each shape variation
-                            # at the beginning of the function)
                             weight_nom = weights[category]["nominal"]
                             weight_sub = weights_sub[subsample][category]["nominal"] if self.has_subsamples else 1.
                                 
-                            weight_nom = self.mask_and_broadcast_weight(
-                                weight_cache_cat,
-                                subsample,
-                                "nominal",
-                                (weight_nom * weight_sub) if self.has_subsamples else weight_nom,
-                                mask,
-                                data_structure,
-                            )
-
+                            # Select the weight of the event of each entry
+                            weight_nom = self.select_weight(weight_nom, entries, entries_event)
+                            if self.has_subsamples:
+                                weight_nom = weight_nom * self.select_weight(weight_sub, entries, entries_event)
                             if custom_weight != None and name in custom_weight:
-                                weight_nom = weight_nom * self.mask_and_broadcast_weight(
-                                    f"{category}::customW::{name}",
-                                    subsample,
-                                    "nominal",
-                                    custom_weight[
-                                        name
-                                    ],  # passing the custom weight to be masked and broadcasted
-                                    mask,
-                                    data_structure,
+                                weight_nom = weight_nom * self.select_weight(
+                                    custom_weight[name], entries, entries_event
                                 )
-                            # Then we apply the notnone mask
-                            weight_nom = weight_nom[all_axes_isnotnone]
                             # Fill the histogram
                             try:
                                 self.histograms[subsample][name].hist_obj.fill(
@@ -780,35 +732,20 @@ class HistManager:
                                 )
                     ##################################################################################
                     elif not histo.no_weights and not self.isMC:   #DATA
-                        # Broadcast and mask the weight (using the cached value if possible)
                         weight_data = weights[category]["nominal"]
                         # Fold in the by-subsample data weight (ones if none configured).
                         weight_sub = (
                             weights_sub[subsample][category]["nominal"]
                             if self.has_subsamples else 1.
                         )
-                        weight_data = self.mask_and_broadcast_weight(
-                            weight_cache_cat,
-                            subsample,
-                            "nominal",
-                            (weight_data * weight_sub) if self.has_subsamples else weight_data,
-                            mask,
-                            data_structure,
-                        )
+                        # Select the weight of the event of each entry
+                        weight_data = self.select_weight(weight_data, entries, entries_event)
+                        if self.has_subsamples:
+                            weight_data = weight_data * self.select_weight(weight_sub, entries, entries_event)
                         if custom_weight != None and name in custom_weight:
-                            weight_data = weight_data * self.mask_and_broadcast_weight(
-                                f"{category}::customW::{name}",
-                                subsample,
-                                "nominal",
-                                custom_weight[
-                                    name
-                                ],  # passing the custom weight to be masked and broadcasted
-                                mask,
-                                data_structure,
+                            weight_data = weight_data * self.select_weight(
+                                custom_weight[name], entries, entries_event
                             )
-
-                        # Then we apply the notnone mask
-                        weight_data = weight_data[ak.to_numpy(all_axes_isnotnone)]
                         # Fill the histogram
                         try:
                             # Data histograms don't have variations but now can be weighted
@@ -853,54 +790,13 @@ class HistManager:
                             f"Cannot fill histogram: {name}, {histo}, not implemented combination of options"
                         )
 
-
-        ###################
-        # Utilities to handle the Weights cache
-
-    @weights_cache
-    def mask_and_broadcast_weight(self, weight, mask, data_structure):
+    @staticmethod
+    def select_weight(weight, entries, entries_event):
         '''
-        The function mask the weights and broadcast them to the correct dimension.
-        The `data_structure` input is an array of 1-value with the structure of the data ALREADY masked.
-        We need instead to mask the weight value and broadcast it.
-
-        We need to handle different cases:
-        - Mask dimension=1 (mask on events):
-           If the data_structure.dim = 2 it means that we want to plot a collection
-           - we mask the weights by events (data is already masked)
-           - broadcast weight to the collection by multiplying to the datastructure (1-like array)
-           - flatten the final weight
-           If the data_structure.dim = 1:
-           - We just mask the weight by event
-
-        - Mask dimension=2 (mask on the collection)
-          It means that we are masking the collection, not the events.
-          - First we broadcast the weight to the structure of the mask
-          - Then we apply the mask
-          - Then we flatten the weight
-
-        '''    
-        if mask.ndim == 1 and not (data_structure is None) and data_structure.ndim == 2:
-            # If the mask has dim =1 and the data dim =2
-            # we need to mask the weight on dim=1, then to broadcast
-            # on the data_structure -> then flatten
-            allow_missing = False
-            if ak.sum(ak.is_none(data_structure, axis=-1)) > 0:
-                data_structure = ak.fill_none(data_structure, 0.)
-
-            return ak.to_numpy(
-                ak.flatten(data_structure * (weight[mask])), allow_missing=False
-            )
-
-        elif mask.ndim == 2:
-            # First we broadcast the weight then we mask
-            # if the mask is ndim==2 also the data is ndim==2.
-            # The weights are broadcasted at collection level, then masked, then flattened.
-            return ak.to_numpy(
-                ak.flatten((ak.ones_like(mask) * weight)[mask]), allow_missing=False
-            )
-        else:
-            return ak.to_numpy(weight[mask], allow_missing=False)
-
-
-
+        Weight of each selected entry. A per-event weight is taken from the event of the
+        entry. A per-object weight (a custom weight with the layout of the collection) is
+        flattened and taken from the entry itself.
+        '''
+        if weight.ndim > 1:
+            return ak.to_numpy(ak.flatten(weight)[entries], allow_missing=False)
+        return ak.to_numpy(weight[entries_event], allow_missing=False)
