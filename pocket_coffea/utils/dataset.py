@@ -21,6 +21,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 from .network import get_proxy_path
 from . import rucio
+from .metadata import to_bool
 
 def do_dataset(
     key,
@@ -330,7 +331,7 @@ class Sample:
                     len(parent) == 1
                 ), f"The dataset {das_name} has none or more than one parent ({len(parent)})."
                 parent_name = parent[0]['name']
-                parent_format = "MINIAODSIM" if self.metadata["isMC"] else "MINIAOD"
+                parent_format = "MINIAODSIM" if to_bool(self.metadata["isMC"]) else "MINIAOD"
                 if parent_name.endswith(parent_format):
                     self.parentslist.append(parent_name)
             assert (
@@ -393,13 +394,17 @@ class Dataset:
 
     # Function to build the dataset dictionary
     def get_samples(self, files):
-        for scfg in files:
-            if 'part' in scfg['metadata']:
-                sname = f"{self.name}_{scfg['metadata']['part']}_{scfg['metadata']['year']}"
-            else:
-                sname = f"{self.name}_{scfg['metadata']['year']}"
-            if not scfg["metadata"]["isMC"]:
-                sname += f"_Era{scfg['metadata']['era']}"
+        # Entries with the same name would overwrite each other. Checked before any query.
+        snames = [self.get_sample_name(scfg["metadata"]) for scfg in files]
+        duplicates = sorted({sname for sname in snames if snames.count(sname) > 1})
+        if duplicates:
+            raise ValueError(
+                f"Several entries of `files` in '{self.name}' give the same dataset name: {duplicates}. "
+                "Only the last one would be kept. Give them a different `part` (or `year`, or `era` for data) "
+                "in the metadata, or list their `das_names` (or `local_files`) in one entry."
+            )
+
+        for scfg, sname in zip(files, snames):
             if "dbs_instance" in scfg.keys():
                 kwargs = {"dbs_instance": scfg['dbs_instance']}
             else:
@@ -430,6 +435,17 @@ class Dataset:
             if self.append_parents and not sample.is_local:
                 parents_names = sample.get_parentlist()
                 scfg["das_parents_names"] = parents_names
+
+    def get_sample_name(self, metadata):
+        """Name of the dataset built from one entry of `files`: {name}[_{part}]_{year}[_Era{era}]"""
+        if 'part' in metadata:
+            sname = f"{self.name}_{metadata['part']}_{metadata['year']}"
+        else:
+            sname = f"{self.name}_{metadata['year']}"
+        # isMC can be a string, as in the JSON files that build-datasets writes
+        if not to_bool(metadata["isMC"]):
+            sname += f"_Era{metadata['era']}"
+        return sname
 
     def _write_dataset(self, outfile, sample_dict, append=True, overwrite=False):
         print(f"Saving datasets {self.name} to {outfile}")

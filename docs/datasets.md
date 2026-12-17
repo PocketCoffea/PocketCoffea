@@ -93,7 +93,9 @@ The framework uses this definition to build the actual dataset json file.
 
 The same dataset can contain different group of dataset (**DAS**) names, each  with a **separate metadata
 dictionary**. Each group will be interpreted by the `build_datasets` script to create unique set of files, with a
-unique label build as `{user_defined_label}__{part}__{year}_{Era}`.
+unique label build as `{user_defined_label}__{part}__{year}_{Era}`. The era is added only for data (`"isMC": false`; the
+string `"False"` is accepted too). Two groups that give the same label are an error: give them a different `part`, or
+list their DAS names in one group.
 
 ## Building datasets from local files
 
