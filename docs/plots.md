@@ -96,6 +96,8 @@ The `samples_groups` option allows for MC sub-samples to be merged
 into a common sample by specifying a dictionary of those sub-samples.
 In the example above, a single sample `ttbar` will be plotted by
 merging the samples `TTTo2L2Nu` and `TTToSemiLeptonic`.  
+A plotted sample can be in one group only, and a group can have the name of a sample only if
+that sample is in a group; otherwise the plot stops with an error.
 
 Certain samples can be excluded from plotting with `exclude_samples` key.  
 
