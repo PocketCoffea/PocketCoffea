@@ -380,7 +380,9 @@ def test_jets_calibrator(events, params):
                                      do_variations=True)
     jets_calibrator.initialize(events)
 
-    orig_events = ak.copy(events)
+    # Copy only what is compared: ak.copy(events) would read every branch of the file
+    orig_jet_pt = ak.copy(events.Jet.pt)
+    orig_fatjet_pt = ak.copy(events.FatJet.pt)
 
     out1 = jets_calibrator.calibrate(events, {}, variation="nominal")
     assert "Jet" in out1
@@ -393,7 +395,7 @@ def test_jets_calibrator(events, params):
 
         if "AK4" in variation:
             assert "Jet" in out2
-            assert ak.all(out2["Jet"].pt != orig_events.Jet.pt)
+            assert ak.all(out2["Jet"].pt != orig_jet_pt)
             # A few jets legitimately keep the nominal pt in the JER variations: the
             # stochastic term vanishes when SF <= 1, and a non-positive smear factor is
             # clamped to 1 for the nominal and the variation (same random number).
@@ -404,7 +406,7 @@ def test_jets_calibrator(events, params):
 
         if "AK8" in variation:
             assert "FatJet" in out2
-            assert ak.all(out2["FatJet"].pt != orig_events.FatJet.pt)
+            assert ak.all(out2["FatJet"].pt != orig_fatjet_pt)
             # A few jets legitimately keep the nominal pt in the JER variations: the
             # stochastic term vanishes when SF <= 1, and a non-positive smear factor is
             # clamped to 1 for the nominal and the variation (same random number).
@@ -552,8 +554,8 @@ def test_jets_softdrop_mass_calibrator(events_run3, params):
             do_variations=True
         )
         
-        # Store original events for comparison
-        orig_events = ak.copy(events)
+        # Store the original softdrop mass for comparison (copying the whole events
+        # would read every branch of the file)
         original_msoftdrop = ak.copy(events.FatJet.msoftdrop) if "msoftdrop" in events.FatJet.fields else None
 
         assert original_msoftdrop is not None, "msoftdrop field not found in FatJet collection"
