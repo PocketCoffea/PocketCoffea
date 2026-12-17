@@ -62,7 +62,9 @@ def aggregate_by_sample(data_dict: Dict, categories: List[str],
     Parameters:
     -----------
     data_dict : dict
-        Dictionary with structure {category: {dataset: counts}}
+        Dictionary with structure {category: {dataset: counts}}, where counts is a number
+        ('initial', 'skim'), {variation: number} ('presel') or
+        {(sub)sample: {variation: number}} (categories)
     categories : list
         List of categories to process
     datasets_metadata : dict
@@ -105,7 +107,11 @@ def aggregate_by_sample(data_dict: Dict, categories: List[str],
             else:
                 era = 'all'
             # The counts dict will be a dict for sumw and a float for cutflow, so we need to handle both cases
-            if isinstance(counts, dict):
+            if isinstance(counts, dict) and counts and not any(isinstance(c, dict) for c in counts.values()):
+                # {variation: count}, as written for the 'presel' step
+                if variation in counts:
+                    sample_data[era][sample][category] += counts[variation]
+            elif isinstance(counts, dict):
                 # This is for categories with subsamples
                 for subsample, count in counts.items():
                     if isinstance(count, dict):
@@ -198,6 +204,7 @@ def plot_sample_cutflow(sample: str, sample_data: Dict, year: str, categories: L
         color = CMS_ORANGE
     
     saved_files = []
+    os.makedirs(output_dir, exist_ok=True)
     
     # Helper function to create a single plot
     def create_plot(include_ratio=False):

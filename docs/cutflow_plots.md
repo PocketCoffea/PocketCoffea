@@ -103,10 +103,12 @@ output = {
     'cutflow': {
         'initial': {'dataset1': 1000, 'dataset2': 2000, ...},
         'skim': {'dataset1': 800, 'dataset2': 1600, ...},
-        'presel': {'dataset1': 600, 'dataset2': 1200, ...},
+        # the preselection and the categories are counted per variation;
+        # the cutflow plots use the 'nominal' one
+        'presel': {'dataset1': {'nominal': 600}, 'dataset2': {'nominal': 1200}, ...},
         'category1': {
-            'dataset1': {'sample1': 400, 'sample1__subsample': 100},
-            'dataset2': {'sample2': 800},
+            'dataset1': {'sample1': {'nominal': 400}, 'sample1__subsample': {'nominal': 100}},
+            'dataset2': {'sample2': {'nominal': 800}},
             ...
         },
         ...
@@ -194,6 +196,7 @@ The scripts create:
 
 ```python
 # Using the enhanced utilities for custom workflows
+from coffea.util import load
 from pocket_coffea.utils.cutflow_utils import (
     plot_cutflow_from_output, 
     aggregate_by_sample, 
