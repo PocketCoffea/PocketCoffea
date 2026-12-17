@@ -1082,8 +1082,11 @@ class Configurator:
 
     
     def clone(self):
-        '''Create a copy of the configurator in the loaded=False state'''
-        return Configurator(
+        '''Create a copy of the configurator in the loaded=False state.
+
+        The copy has the class of the original. A subclass must accept the same constructor
+        arguments as Configurator; if it takes others, it must override this method.'''
+        return type(self)(
             workflow=self.workflow,
             parameters=self.parameters,
             datasets=self.datasets_cfg,
