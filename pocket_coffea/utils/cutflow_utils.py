@@ -17,6 +17,7 @@ from typing import Dict, List, Optional, Tuple
 import mplhep as hep
 from pocket_coffea.utils.plot_utils import COLOR_ALIASES
 from pocket_coffea.parameters.defaults import get_default_parameters
+from pocket_coffea.utils.plot_formats import save_figure
 
 CMS_BLUE = COLOR_ALIASES['CMS_blue']
 CMS_ORANGE = COLOR_ALIASES['CMS_orange']
@@ -151,7 +152,7 @@ def plot_sample_cutflow(sample: str, sample_data: Dict, year: str, categories: L
     log_y : bool
         Use logarithmic y-axis
     output_format : str
-        Output format (png, pdf, etc.)
+        Output format (png, pdf, etc.), or several separated by commas
     with_ratio : bool
         Create plots with ratio to initial category
     datasets_metadata : dict, optional
@@ -381,12 +382,11 @@ def plot_sample_cutflow(sample: str, sample_data: Dict, year: str, categories: L
     
     # Save plot without ratio
     clean_sample = sample.replace('/', '_').replace('__', '_')
-    filename = f"{plot_type.lower()}_{clean_sample}_{year}.{output_format}"
+    filename = f"{plot_type.lower()}_{clean_sample}_{year}"
     filepath = os.path.join(output_dir, filename)
     
-    plt.savefig(filepath, dpi=300, bbox_inches='tight')
+    saved_files += save_figure(plt.gcf(), filepath, output_format, dpi=300, bbox_inches='tight')
     plt.close()
-    saved_files.append(filepath)
     
     # Create plot with ratio (only for cutflow plots)
     if with_ratio and plot_type.lower().startswith('cutflow'):
@@ -394,12 +394,11 @@ def plot_sample_cutflow(sample: str, sample_data: Dict, year: str, categories: L
         plt.tight_layout()
         
         # Save plot with ratio
-        filename_ratio = f"{plot_type.lower()}_with_ratio_{clean_sample}_{year}.{output_format}"
+        filename_ratio = f"{plot_type.lower()}_with_ratio_{clean_sample}_{year}"
         filepath_ratio = os.path.join(output_dir, filename_ratio)
         
-        plt.savefig(filepath_ratio, dpi=300, bbox_inches='tight')
+        saved_files += save_figure(plt.gcf(), filepath_ratio, output_format, dpi=300, bbox_inches='tight')
         plt.close()
-        saved_files.append(filepath_ratio)
     
     return saved_files
 
@@ -427,7 +426,7 @@ def plot_cutflow_from_output(output: Dict, output_dir: str,
     log_y : bool
         Use logarithmic y-axis
     output_format : str
-        Output format (png, pdf, etc.)
+        Output format (png, pdf, etc.), or several separated by commas
         
     Returns:
     --------

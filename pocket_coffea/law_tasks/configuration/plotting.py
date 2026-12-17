@@ -28,7 +28,7 @@ class plottingconfig(luigi.Config):
         default=False, description="Set y-axis to log scale"
     )
     plot_format = luigi.Parameter(
-        description="Output format of the plots", default="pdf"
+        description="Output format of the plots, or several separated by commas", default="pdf"
     )
     variables = law.CSVParameter(description="List of variables to plot", default=())
     no_ratio = luigi.BoolParameter(
