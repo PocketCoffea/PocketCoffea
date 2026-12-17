@@ -853,6 +853,10 @@ class CustomTopSF(WeightWrapper):
             )
 ```
 
+The up and down variations are used only when `shape_variation == "nominal"`. In the passes over the shape variations
+only the nominal weight is stored, so `compute` can skip the evaluation of the others, as in the example. Variations
+returned in those passes are ignored.
+
 The class must be then passed to the configurator in order to be available:
 
 ```python

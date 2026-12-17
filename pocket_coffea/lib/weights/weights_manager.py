@@ -127,7 +127,11 @@ class WeightsManager:
         '''
         Load the weights for the current chunk following the user configuration.
         This created different Weights objects for the inclusive and bycategory weights.
+
+        The up/down variations of the weights are stored only for the nominal shape variation:
+        in the other passes the weights have no modifiers.
         '''
+        with_variations = shape_variation == "nominal"
         _weightsCache = {}
          # looping on the weights configuration to create the
 
@@ -159,22 +163,26 @@ class WeightsManager:
             else:
                 out = _weightsCache[w]
 
-            # Copy the WeightData object to avoid modifying the original
-            # FIXME: there is a coffea bug which modifies in place the weight variation array
-            out = copy.deepcopy(out)
-                
-            if isinstance(out, WeightData):
-                weight_obj.add(out.name, out.nominal, out.up, out.down)
+            if not isinstance(out, (WeightData, WeightDataMultiVariation)):
+                raise ValueError("The WeightWrapper must return a WeightData or WeightDataMultiVariation object")
+
+            # coffea divides the up and down arrays by the nominal one in place: pass copies of
+            # them, because the output is reused by other categories and can be a view of the
+            # events. The nominal array is not modified.
+            if not with_variations:
+                weight_obj.add(out.name, out.nominal)
+            elif isinstance(out, WeightData):
+                weight_obj.add(out.name, out.nominal,
+                               copy.deepcopy(out.up), copy.deepcopy(out.down))
                 if self._weightsObj[w].has_variations:
                     installed_modifiers.append(out.name + "Up")
                     installed_modifiers.append(out.name + "Down")
-            elif isinstance(out, WeightDataMultiVariation):
+            else:
                 weight_obj.add_multivariation(out.name, out.nominal,
                                               out.variations,
-                                              out.up, out.down)
+                                              [copy.deepcopy(up) for up in out.up],
+                                              [copy.deepcopy(down) for down in out.down])
                 installed_modifiers += [f"{out.name}_{v}{var}" for v in out.variations for var in ["Up", "Down"]]
-            else:
-                raise ValueError("The WeightWrapper must return a WeightData or WeightDataMultiVariation object")
 
             return installed_modifiers
             
