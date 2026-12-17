@@ -15,6 +15,16 @@ from pocket_coffea.utils.stat.combine import Datacard
 law.contrib.load("wlcg", "coffea")
 
 
+def datacard_kwargs(stat_config):
+    """The optional `Datacard` arguments set in the stat config module."""
+    keys = ["data_processes", "mcstat", "bins_edges", "bin_prefix", "bin_suffix"]
+    kwargs = {k: getattr(stat_config, k) for k in keys if hasattr(stat_config, k)}
+    # `suffix` is the name earlier versions of this task read
+    if "bin_suffix" not in kwargs and hasattr(stat_config, "suffix"):
+        kwargs["bin_suffix"] = stat_config.suffix
+    return kwargs
+
+
 @luigi.util.inherits(datacardconfig, transferconfig, baseconfig)
 class DatacardProducer(BaseTask):
     def requires(self) -> Runner:
@@ -53,9 +63,7 @@ class DatacardProducer(BaseTask):
         # load stat config
         stat_config = pocket_utils.path_import(self.stat_config)
 
-        # keyword arguments for the datacard
-        keys = ["data_processes", "mcstat", "bins_edges", "bin_prefix", "suffix"]
-        kwargs = {k: getattr(stat_config, k) for k in keys if hasattr(stat_config, k)}
+        kwargs = datacard_kwargs(stat_config)
 
         datacard = Datacard(
             histograms=histograms,
