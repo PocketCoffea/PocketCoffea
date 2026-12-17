@@ -83,41 +83,77 @@ def _check_output_file(item):
         return outfile, "unreadable", f"exception: {e}", None
 
 
+
+# Source of the function that merges one group. It is exec'd below for the local
+# path and pasted into the generated job scripts, so all paths check the same way.
+_HADD_GROUP_SRC = '''
+def hadd_group(outputfile, inputfiles, expected=None):
+    """Merge the Events trees of inputfiles into outputfile.
+
+    Returns None on success, otherwise an error message. ROOT only prints an error
+    for an input it cannot open (missing or truncated file) and goes on, so the
+    entries written are compared with `expected` (the sum of the skimmed events of
+    the inputs); a short output, or one that could not be written, is deleted so
+    it is not taken for a finished group.
+    """
+    import os
+    import ROOT as R
+    output_file = None
+    try:
+        chain = R.TChain("Events")
+        for inputfile in inputfiles:
+            chain.Add(inputfile)
+        output_file = R.TFile.Open(outputfile, "RECREATE")
+        if not output_file or output_file.IsZombie():
+            raise RuntimeError("cannot create the output file")
+        output_tree = chain.CloneTree(-1)  # Clone all entries
+        if not output_tree:
+            raise RuntimeError("no tree cloned (no readable input file)")
+        nentries = int(output_tree.GetEntries())
+        output_tree.Write()
+        output_file.Close()
+        output_file = None
+        if expected is not None and nentries != int(expected):
+            raise RuntimeError(
+                f"wrote {nentries} entries, expected {int(expected)} "
+                "(an input file is missing or unreadable)"
+            )
+        return None
+    except Exception as e:
+        if output_file:
+            output_file.Close()
+        local_path = outputfile
+        if local_path.startswith("root://"):
+            rest = local_path[len("root://"):]
+            local_path = rest[rest.find("/") + 1:] if "/" in rest else local_path
+        try:
+            if os.path.exists(local_path):
+                os.remove(local_path)
+        except OSError as rm_err:
+            print(f"Could not remove the bad output {outputfile}: {rm_err}")
+        return f"{type(e).__name__}: {e}"
+'''
+_hadd_namespace = {}
+exec(_HADD_GROUP_SRC, _hadd_namespace)
+hadd_group = _hadd_namespace["hadd_group"]
+
 _DO_HADD_JOB_SPLITBYFILE_TEMPLATE = """#!/bin/python3
 import os
 import sys
 import json
-from multiprocessing import Pool
-import subprocess
-import ROOT as R
-
-def do_hadd(group):
-    try:
-        outputfile, inputfiles = group
-        print("Working on ", outputfile)
-        chain = R.TChain('Events')
-        for inputfile in inputfiles:
-            chain.Add(inputfile)
-
-        output_file = R.TFile.Open(outputfile, "RECREATE")
-        output_tree = chain.CloneTree(-1)  # Clone all entries
-        output_tree.Write()
-        output_file.Close()
-        del chain
-        del output_tree
-        del output_file
-    except Exception as e:
-        print(e)
-        return outputfile
-
+""" + _HADD_GROUP_SRC + """
 json_file = sys.argv[3] if len(sys.argv) > 3 else "hadd.json"
 config = json.load(open(json_file))
-files = config[sys.argv[1]]["files"][sys.argv[2]]
+dataset, outputfile = sys.argv[1], sys.argv[2]
+files = config[dataset]["files"][outputfile]
+expected = config[dataset].get("nevents_per_outfile", {}).get(outputfile)
 
+print("Working on ", outputfile)
 failed = []
-out = do_hadd((sys.argv[2], files))
-if out:
-    failed.append(out)
+error = hadd_group(outputfile, files, expected)
+if error:
+    print(error)
+    failed.append(outputfile)
 
 print("DONE!")
 print("Failed files: ", failed)
@@ -135,35 +171,33 @@ def _write_do_hadd_job_splitbyfile_script(path="do_hadd_job_splitbyfile.py"):
 
 
 def do_hadd(group, overwrite=False):
-    # ROOT is imported here (not at module scope) so this function works both in the
-    # local Pool.map path and when it is inherited by worker processes; the previous
-    # code referenced an undefined `R` because `import ROOT as R` was function-local to
-    # hadd_skimmed_files() only.
-    import ROOT as R
+    """Merge one group: (outputfile, inputfiles[, expected_entries]).
+
+    Returns (outputfile, 0) on success and (outputfile, 1) on failure, including
+    an output with a different number of entries than expected (it is deleted).
+    """
+    outputfile, inputfiles = group[0], group[1]
+    expected = group[2] if len(group) > 2 else None
     try:
-        chain = R.TChain('Events')
-        for inputfile in group[1]:
-            chain.Add(inputfile)
         # Create the output directory if it does not exist
-        output_dir = os.path.dirname(group[0])
+        output_dir = os.path.dirname(outputfile)
         os.makedirs(output_dir, exist_ok=True)
-        if os.path.exists(group[0]):
+        if os.path.exists(outputfile):
             if overwrite:
-                print(f"Output file {group[0]} already exists, but overwrite is enabled. It will be overwritten.")
+                print(f"Output file {outputfile} already exists, but overwrite is enabled. It will be overwritten.")
             else:
-                print(f"Output file {group[0]} already exists. Skipping hadd for this group.")
-                return group[0], 0
-        output_file = R.TFile.Open(group[0], "RECREATE")
-        output_tree = chain.CloneTree(-1)  # Clone all entries
-        output_tree.Write()
-        output_file.Close()
-        return group[0], 0
+                print(f"Output file {outputfile} already exists. Skipping hadd for this group.")
+                return outputfile, 0
     except Exception as e:
-        # Was `except subprocess.CalledProcessError`, which never matches (this body
-        # uses ROOT, not subprocess), so any real ROOT failure crashed the whole pool.
-        print("Error producing group: ", group[0])
+        print("Error producing group: ", outputfile)
         print(e)
-        return group[0], 1
+        return outputfile, 1
+    error = hadd_group(outputfile, inputfiles, expected)
+    if error:
+        print("Error producing group: ", outputfile)
+        print(error)
+        return outputfile, 1
+    return outputfile, 0
 
 @click.command()
 @click.option(
@@ -260,7 +294,7 @@ def hadd_skimmed_files(files_list,  outputdir, filter_samples,
                 events and (nevents_tot + nevents) > events
             ):
                 outfile = f"{outputdir}/{dataset}/{dataset}_{ngroup}.root"
-                workload.append((outfile, group[:]))
+                workload.append((outfile, group[:], nevents_tot))
                 groups_metadata[dataset]["files"][outfile] = group[:]
                 groups_metadata[dataset]["nevents_per_outfile"][outfile] = nevents_tot
                 group.clear()
@@ -275,7 +309,7 @@ def hadd_skimmed_files(files_list,  outputdir, filter_samples,
         # add last group
         if len(group):
             outfile = f"{outputdir}/{dataset}/{dataset}_{ngroup}.root"
-            workload.append((outfile, group[:]))
+            workload.append((outfile, group[:], nevents_tot))
             groups_metadata[dataset]["files"][outfile] = group[:]
             groups_metadata[dataset]["nevents_per_outfile"][outfile] = nevents_tot
 
@@ -409,18 +443,36 @@ def hadd_skimmed_files(files_list,  outputdir, filter_samples,
         )
         return
 
+    failed_groups = []
     if not dry and root_available:
-        p = Pool(scaleout)
-        
-        results = p.map(partial(do_hadd, overwrite=overwrite), workload)
+        with Pool(scaleout) as p:
+            results = p.map(partial(do_hadd, overwrite=overwrite), workload)
+            # Let the workers exit: a killed one loses the messages it has not flushed
+            p.close()
+            p.join()
 
         print("\n\n\n")
         for group, r in results:
             if r != 0:
                 print("#### Failed hadd: ", group)
+                failed_groups.append(group)
 
-                
-    # Now saving the dataset definition file
+    if failed_groups:
+        # A failed group would leave the definition listing an output that is
+        # missing or short, with the full nevents and sum_genweights.
+        print(f"{len(failed_groups)} of {len(workload)} groups failed: "
+              "skimmed_dataset_definition_hadd.json is NOT written. "
+              "Rerun (failed outputs were removed) or resubmit the failed groups.")
+    else:
+        _write_hadd_dataset_definition(df, groups_metadata)
+
+    _write_hadd_job_files(groups_metadata, scaleout)
+
+    if failed_groups:
+        raise SystemExit(1)
+
+
+def _write_hadd_dataset_definition(df, groups_metadata):
     dataset_metadata = df["datasets_metadata"]["by_dataset"]
     dataset_definition = {}
     for s, d in groups_metadata.items():
@@ -443,36 +495,24 @@ def hadd_skimmed_files(files_list,  outputdir, filter_samples,
 
     json.dump(dataset_definition, open("skimmed_dataset_definition_hadd.json", "w"), indent=2)
 
+
+def _write_hadd_job_files(groups_metadata, scaleout):
     # Preparing the files for submissions
     # writing out a script with the hadd commands
     with open("do_hadd.py", "w") as f:
-        f.write(f"""import os
+        f.write("""import os
 import sys
 import json
 from multiprocessing import Pool
-import subprocess
-import ROOT as R
-
+""" + _HADD_GROUP_SRC + f"""
 def do_hadd(group):
-    try:
-        outputfile, inputfiles = group
-        # Create the output directory if it does not exist
-        output_dir = os.path.dirname(group[0])
-        os.makedirs(output_dir, exist_ok=True)
-        print("Working on ", outputfile)
-        chain = R.TChain('Events')
-        for inputfile in inputfiles:
-            chain.Add(inputfile)
-
-        output_file = R.TFile.Open(outputfile, "RECREATE")
-        output_tree = chain.CloneTree(-1)  # Clone all entries
-        output_tree.Write()
-        output_file.Close()
-        del chain
-        del output_tree
-        del output_file
-    except Exception as e:
-        print(e)
+    outputfile, inputfiles, expected = group
+    # Create the output directory if it does not exist
+    os.makedirs(os.path.dirname(outputfile), exist_ok=True)
+    print("Working on ", outputfile)
+    error = hadd_group(outputfile, inputfiles, expected)
+    if error:
+        print(outputfile, error)
         return outputfile
 
 config = json.load(open("hadd.json"))
@@ -483,62 +523,49 @@ for dataset, conf in config.items():
     if len(sys.argv)> 1 and sys.argv[1] not in dataset:
         continue
     for outputfile, inputfiles in conf["files"].items():
-        workload.append((outputfile, inputfiles))
+        workload.append((outputfile, inputfiles, conf.get("nevents_per_outfile", {{}}).get(outputfile)))
 
-     
-failed = p.map(do_hadd, workload)
+
+failed = [f for f in p.map(do_hadd, workload) if f]
+# Let the workers exit: a killed one loses the messages it has not flushed
+p.close()
+p.join()
 
 print("DONE!")
 print("Failed files:")
 for f in failed:
-    if f:
-        print(f)""")
+    print(f)
+if failed:
+    sys.exit(1)
+""")
 
     with open("do_hadd_job.py", "w") as f:
-        f.write(f"""#!/bin/python3
+        f.write("""#!/bin/python3
 import os
 import sys
 import json
-from multiprocessing import Pool
-import subprocess
-import ROOT as R
-
-def do_hadd(group):
-    try:
-        outputfile, inputfiles = group
-        # Create the output directory if it does not exist
-        output_dir = os.path.dirname(group[0])
-        os.makedirs(output_dir, exist_ok=True)
-        print("Working on ", outputfile)
-        chain = R.TChain('Events')
-        for inputfile in inputfiles:
-            chain.Add(inputfile)
-
-        output_file = R.TFile.Open(outputfile, "RECREATE")
-        output_tree = chain.CloneTree(-1)  # Clone all entries
-        output_tree.Write()
-        output_file.Close()
-        del chain
-        del output_tree
-        del output_file
-    except Exception as e:
-        print(e)
-        return outputfile
-
+""" + _HADD_GROUP_SRC + """
 config = json.load(open("hadd.json"))
-files = config[sys.argv[1]]["files"]
+conf = config[sys.argv[1]]
+files = conf["files"]
+nevents = conf.get("nevents_per_outfile", {})
 
 failed = []
 for outputfile, inputfiles in files.items():
-    out = do_hadd((outputfile, inputfiles))
-    if out:
-        failed.append(out)
-        
+    # Create the output directory if it does not exist
+    os.makedirs(os.path.dirname(outputfile), exist_ok=True)
+    print("Working on ", outputfile)
+    error = hadd_group(outputfile, inputfiles, nevents.get(outputfile))
+    if error:
+        print(error)
+        failed.append(outputfile)
+
 print("DONE!")
 print("Failed files: ", failed)
 if len(failed):
-    sys.exit(1)""")
-        
+    sys.exit(1)
+""")
+
     _write_do_hadd_job_splitbyfile_script("do_hadd_job_splitbyfile.py")
 
 
