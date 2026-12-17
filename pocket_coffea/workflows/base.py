@@ -713,8 +713,11 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         The dataset keys are filled with zeros, as for a chunk with no events
         after the skim, so that the outputs merge in the same way.'''
         if self._isMC:
-            self.output['sum_genweights'][self._dataset] = 0.
-            self.output['sum_signOf_genweights'][self._dataset] = 0.
+            # The types of a chunk with events, so that the job outputs merge with the
+            # type check of merge-outputs: ak.sum of the float32 genWeight of NanoAOD,
+            # times the float64 rescaling factor for a skim.
+            self.output['sum_genweights'][self._dataset] = np.float64(0.) if self._isSkim else np.float32(0.)
+            self.output['sum_signOf_genweights'][self._dataset] = np.float32(0.)
         self.nEvents_after_skim = 0
         self.has_events = False
         self.output['cutflow']['skim'][self._dataset] = 0
