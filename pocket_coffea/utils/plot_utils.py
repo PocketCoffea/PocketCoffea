@@ -214,7 +214,7 @@ class PlotManager:
                 if self.toplabel:
                     toplabel_to_use = self.toplabel
                 else:
-                    toplabel_to_use = f"$\mathcal{{L}}$ = {style_cfg.plot_upper_label.by_year[year]:.2f}/fb"
+                    toplabel_to_use = rf"$\mathcal{{L}}$ = {style_cfg.plot_upper_label.by_year[year]:.2f}/fb"
 
                 self.shape_objects[name] = Shape(
                     h_dict,
@@ -545,7 +545,7 @@ class Shape:
                     elif type(ax) == hist.axis.IntCategory:
                         axis_new = hist.axis.IntCategory(categories_sorted[axis_name], name=axis_name, label=ax.label)
                     # Create new histogram with the missing categories
-                    new_hist = hist.Hist(axis_other, axis_new, *self.dense_axes, storage=h._storage_type)
+                    new_hist = hist.Hist(axis_other, axis_new, *self.dense_axes, storage=h.storage_type())
                     new_hist_view = new_hist.view()
                     warn_msg = f"WARNING: Sample {s} is missing variations in the axis `{axis_name}`. Filling the {axis_name} with nominal values.\nMissing variations: {categories_missing}"
                     warn_flag = False
