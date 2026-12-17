@@ -42,7 +42,9 @@ def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", m
                 if result is None:
                     result = batch_acc
                 else:
-                    result = accumulate([result, batch_acc])                                   
+                    # Add the batch into the result in place (iadd): accumulate([result, batch_acc])
+                    # built a new copy of the whole merged result for every batch
+                    result = accumulate([batch_acc], result)
                 mem_usage = psutil.Process(os.getpid()).memory_info().rss / 1024**3
                 if verbose: 
                     print(f"Current memory usage: {mem_usage:.3f} GB ({mem_usage/max_mem_gb*100:.1f}%)")
