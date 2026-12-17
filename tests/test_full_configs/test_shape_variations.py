@@ -325,11 +325,16 @@ def test_shape_variations_ele_SS_run3(base_path: Path, monkeypatch: pytest.Monke
     save(output, outputdir / "output_all.coffea")
     assert output is not None
     
-    # Check the output
-    for variation in output["columns"]["DATA_SingleEle"]["DATA_EGamma_2023_EraD"]["baseline"].keys():
-        pt_orig = output["columns"]["DATA_SingleEle"]["DATA_EGamma_2023_EraD"]["baseline"][variation]["ElectronGood_pt_original"]
-        pt = output["columns"]["DATA_SingleEle"]["DATA_EGamma_2023_EraD"]["baseline"][variation]["ElectronGood_pt"]
-        assert np.all(pt_orig != pt)
+    # The scale correction changes the pT of every electron in data, by a few percent at most.
+    # Compare the arrays (.value): `!=` between two column_accumulator objects is always True.
+    columns = output["columns"]["DATA_SingleEle"]["DATA_EGamma_2023_EraD"]["baseline"]
+    assert "nominal" in columns
+    for variation, cols in columns.items():
+        pt_orig = cols["ElectronGood_pt_original"].value
+        pt = cols["ElectronGood_pt"].value
+        assert len(pt) > 0, variation
+        assert np.all(pt_orig != pt), variation
+        np.testing.assert_allclose(pt, pt_orig, rtol=0.1, err_msg=variation)
 
 
 def test_shape_variation_default_sequence(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory):
