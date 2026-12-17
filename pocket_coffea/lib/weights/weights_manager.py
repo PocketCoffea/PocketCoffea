@@ -412,39 +412,55 @@ class WeightsManager:
                                       self._weightsByCat_subsamples[subsample][category].weight())
         return overall_weight
 
-
-def get_weights_by_cat_var(available_weights_variations, weights_manager, category, variation):
-    """Get full-sample weights keyed by variation name for a given category."""
-    weights = {}
-    if variation == "nominal":
-        for variation in available_weights_variations:
-            if variation == "nominal":
-                weights["nominal"] = weights_manager.get_weight(category)
-            else:
-                weights[variation] = weights_manager.get_weight(
-                    category, modifier=variation
-                )
-    else:
-        # Shape variation pass: only nominal weights are needed
-        weights["nominal"] = weights_manager.get_weight(category)
-    return weights
+    def has_category_weights(self, category, subsample=None):
+        '''
+        True if the category has weights of its own, for the full sample or, if given,
+        for the subsample only. If False, the weight of the category is the inclusive one.
+        '''
+        if subsample is None:
+            return bool(self.weightsConf["is_split_bycat"]) and category in self._weightsByCat
+        return (bool(self.weightsConf_subsamples[subsample]["is_split_bycat"])
+                and category in self._weightsByCat_subsamples[subsample])
 
 
-def get_weights_by_cat_var_subsample(available_variations, weights_manager, subsample, category, shape_variation):
+def get_weights_by_cat_var(available_weights_variations, weights_manager, category, variation,
+                           shared=None):
+    """Get full-sample weights keyed by variation name for a given category.
+
+    `shared` is a dict that the caller passes for all the categories of the same chunk and
+    shape variation: the inclusive weights are computed once, stored there, and the same
+    arrays are returned for every category without weights of its own. The returned arrays
+    must therefore not be modified in place.
+    """
+    if shared is None or weights_manager.has_category_weights(category):
+        shared = {}
+    # Shape variation pass: only nominal weights are needed
+    requested = available_weights_variations if variation == "nominal" else ["nominal"]
+    for var in requested:
+        if var not in shared:
+            shared[var] = weights_manager.get_weight(
+                category, modifier=None if var == "nominal" else var
+            )
+    return {var: shared[var] for var in requested}
+
+
+def get_weights_by_cat_var_subsample(available_variations, weights_manager, subsample, category,
+                                     shape_variation, shared=None):
     """Get subsample-specific weights keyed by variation name, mirroring get_weights_by_cat_var.
 
     Only variations explicitly defined for this subsample are preloaded with their
     varied values; all other variations fall back to the nominal subsample weight
     via dict.get() at fill time.
+
+    `shared` works as in get_weights_by_cat_var, with one dict per subsample.
     """
-    weights = {}
-    if shape_variation == "nominal":
-        for variation in available_variations:
-            weights[variation] = weights_manager.get_weight_only_subsample(
-                subsample, category,
-                modifier=None if variation == "nominal" else variation,
+    if shared is None or weights_manager.has_category_weights(category, subsample):
+        shared = {}
+    # Shape variation pass: only nominal subsample weight is needed
+    requested = available_variations if shape_variation == "nominal" else ["nominal"]
+    for var in requested:
+        if var not in shared:
+            shared[var] = weights_manager.get_weight_only_subsample(
+                subsample, category, modifier=None if var == "nominal" else var
             )
-    else:
-        # Shape variation pass: only nominal subsample weight is needed
-        weights["nominal"] = weights_manager.get_weight_only_subsample(subsample, category)
-    return weights
+    return {var: shared[var] for var in requested}
