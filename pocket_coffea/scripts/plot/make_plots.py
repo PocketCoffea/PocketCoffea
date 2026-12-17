@@ -110,7 +110,10 @@ def make_plots_core(input_dir, cfg, overwrite_parameters, outputdir, inputfiles,
         matched_files = glob.glob(pattern)  # Expand wildcards
         valid_files = [file for file in matched_files if os.path.isfile(file)]
         all_files.extend(valid_files)
-    if not all_files: sys.exit("No valid input files found.")
+    if not all_files:
+        sys.exit(f"No valid input files found: {', '.join(inputfiles)}. "
+                 "The default input is output_merged.coffea (written by merge-outputs -jc); "
+                 "after a run without manual jobs pass -i output_all.coffea.")
 
     def load_single_file(file):
         """Helper function to load a single file."""
