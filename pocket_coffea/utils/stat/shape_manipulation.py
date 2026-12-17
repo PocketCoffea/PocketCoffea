@@ -19,6 +19,8 @@ multiplies the nominal *and* every variation of the selected samples/datasets
 by one scalar (a plain yield rescaling, no new variation entry).
 """
 
+from __future__ import annotations
+
 import hist
 import numpy as np
 

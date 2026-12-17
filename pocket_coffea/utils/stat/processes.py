@@ -37,7 +37,7 @@ class Process:
             self.samples = list(self.samples)
 
 
-@dataclass(kw_only=True)
+@dataclass(init=False)
 class MCProcess(Process):
     """Class to store information of a Monte Carlo process
 
@@ -55,12 +55,19 @@ class MCProcess(Process):
     years: Iterable
     has_rateParam: bool = False
 
+    # Written out because dataclass(kw_only=True) needs Python 3.10
+    def __init__(self, name, samples, label=None, *, is_signal, years, has_rateParam=False):
+        self.is_signal = is_signal
+        self.years = years
+        self.has_rateParam = has_rateParam
+        super().__init__(name, samples, label)
+
     def __post_init__(self):
         self.is_data = False
         super().__post_init__()
 
 
-@dataclass(kw_only=True)
+@dataclass(init=False)
 class DataProcess(Process):
     """Class to store information of a Data process
 
@@ -75,6 +82,12 @@ class DataProcess(Process):
 
     years: Iterable
     round_counts: bool = False
+
+    # Written out because dataclass(kw_only=True) needs Python 3.10
+    def __init__(self, name, samples, label=None, *, years, round_counts=False):
+        self.years = years
+        self.round_counts = round_counts
+        super().__init__(name, samples, label)
 
     def __post_init__(self):
         self.is_data = True
