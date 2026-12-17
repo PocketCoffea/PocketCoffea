@@ -524,7 +524,9 @@ the start of `process()`, so a skipped chunk does not run the skim, the calibrat
 (important for `skim_mode: "presel_any_variation"`). The skim outputs are taken from the existing file: cutflow
 `skim` and `nskimmed_events` from its number of entries, `sum_genweights_skimmed` from its `genWeight` sum.
 `cutflow["initial"]` and `sum_genweights` are still computed from the input chunk, so the skimmed dataset
-definition stays complete. Use it only when you resubmit the **same** config with the **same** chunksize: the output
+definition stays complete. The hook `process_extra_before_skim()` also runs for a skipped chunk, so sums that a
+custom processor takes there over all the events stay complete too. Use it only when you resubmit the **same**
+config with the **same** chunksize: the output
 filename is built from the input file uuid and the chunk entry range, so a different chunksize produces new files and
 the old ones are stale. A file written with a different skim or preselection is also accepted as it is.
 

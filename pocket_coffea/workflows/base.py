@@ -876,14 +876,18 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         #########################
         skim_mode = self.workflow_options.get("skim_mode", "skim") if self.workflow_options else "skim"
         self._announce_skim_mode(skim_mode)
+
+        # Customization point for derived workflows before skimming. It comes before the
+        # check for an existing skimmed file: what it accumulates over all the events
+        # (e.g. sums of weights before the skim) must include the skipped chunks.
+        self.process_extra_before_skim()
+
         if (self.cfg.save_skimmed_files
                 and skim_mode in ("skim", "presel_any_variation")
                 and self.workflow_options.get("skim_skip_existing", False)
                 and self.skip_existing_skimmed_chunk()):
             return self.output
 
-        # Customization point for derived workflows before skimming
-        self.process_extra_before_skim()
         # MET filter, lumimask, + custom skimming function
         self.skim_events()
         if not self.has_events:
