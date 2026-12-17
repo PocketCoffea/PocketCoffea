@@ -117,7 +117,7 @@ title = r"""[dodger_blue1]
 )
 @click.pass_context
 @click.option(
-    "-v", "--version", default=False, help="Print PocketCoffea package version"
+    "-v", "--version", is_flag=True, default=False, help="Print PocketCoffea package version"
 )
 def cli(ctx, version):
     print(title)
