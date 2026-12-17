@@ -1,9 +1,7 @@
 import os
-from multiprocessing import Lock
 from collections import defaultdict
 import re
 import json
-import time
 import requests
 from rich.console import Console
 from rich.table import Table
@@ -41,65 +39,53 @@ def get_rucio_client(proxy=None) -> Client:
         raise e
 
    
+SITECONF = "/cvmfs/cms.cern.ch/SITECONF/"
+
+
 def get_xrootd_sites_map():
     """
     The mapping between RSE (sites) and the xrootd prefix rules is read
     from `/cvmfs/cms/cern.ch/SITECONF/*site*/storage.json`.
 
     This function returns the list of xrootd prefix rules for each site.
+
+    The map is read again at each call (a few ms) and not cached in a file: the parallel
+    workers of `build-datasets` would read the file while another one is writing it.
     """
 
     sites_xrootd_access = defaultdict(dict)
-    # Check if the cache file has been modified in the last 10 minutes
-    cache_valid = False
-    if os.path.exists(".sites_map.json"):
-        file_time = os.path.getmtime(".sites_map.json")
-        current_time = time.time()
-        sixty_minutes_ago = current_time - 3600
-        if file_time > sixty_minutes_ago:
-            cache_valid = True
-
-    lock = Lock()
-
-    if not os.path.exists(".sites_map.json") or not cache_valid:
-        print("Loading SITECONF info")
-        sites = [
-            (s, "/cvmfs/cms.cern.ch/SITECONF/" + s + "/storage.json")
-            for s in os.listdir("/cvmfs/cms.cern.ch/SITECONF/")
-            if s.startswith("T")
-        ]
-        for site_name, conf in sites:
-            if not os.path.exists(conf):
-                continue
-            try:
-                data = json.load(open(conf))
-            except Exception:
-                continue
-            for site in data:
-                if site["type"] != "DISK":
-                    continue
-                if 'rse' not in site.keys() or site.get("rse", None) is None:
-                    continue
-                for proc in site["protocols"]:
-                    if proc["protocol"] == "XRootD":
-                        if proc["access"] not in ["global-ro", "global-rw"]:
-                            continue
-                        if "prefix" not in proc:
-                            if "rules" in proc:
-                                for rule in proc["rules"]:
-                                    sites_xrootd_access[site["rse"]][rule["lfn"]] = (
-                                        rule["pfn"]
-                                    )
-                        else:
-                            sites_xrootd_access[site["rse"]] = proc["prefix"]
-
-        lock.acquire()
+    sites = [
+        os.path.join(SITECONF, s, "storage.json")
+        for s in os.listdir(SITECONF)
+        if s.startswith("T")
+    ]
+    for conf in sites:
+        if not os.path.exists(conf):
+            continue
         try:
-            json.dump(sites_xrootd_access, open(".sites_map.json", "w"))
-        finally:
-            lock.release()
+            with open(conf) as f:
+                data = json.load(f)
+        except Exception:
+            continue
+        for site in data:
+            if site["type"] != "DISK":
+                continue
+            if 'rse' not in site.keys() or site.get("rse", None) is None:
+                continue
+            for proc in site["protocols"]:
+                if proc["protocol"] == "XRootD":
+                    if proc["access"] not in ["global-ro", "global-rw"]:
+                        continue
+                    if "prefix" not in proc:
+                        if "rules" in proc:
+                            for rule in proc["rules"]:
+                                sites_xrootd_access[site["rse"]][rule["lfn"]] = (
+                                    rule["pfn"]
+                                )
+                    else:
+                        sites_xrootd_access[site["rse"]] = proc["prefix"]
 
-    return json.load(open(".sites_map.json"))
+    return dict(sites_xrootd_access)
 
 
 def _get_pfn_for_site(path, rules):
