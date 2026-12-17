@@ -25,7 +25,12 @@ from pocket_coffea.parameters.defaults import merge_parameters, get_default_para
 
 np.seterr(divide="ignore", invalid="ignore", over="ignore")
 
-plotting_style_defaults = get_default_parameters()["plotting_style"]
+
+
+def _plotting_style_defaults():
+    """The default plotting style, read when a plot is made rather than at import."""
+    return get_default_parameters()["plotting_style"]
+
 
 # colormaps according to CMS guidelines
 # https://cms-analysis.docs.cern.ch/guidelines/plotting/colors/#categorical-data-eg-1d-stackplots
@@ -103,7 +108,7 @@ class Style:
     def set_defaults(self):
         # load default plotting paramters, update with user-defined values
         self.style_cfg = merge_parameters(
-            plotting_style_defaults, self.style_cfg, update=True
+            _plotting_style_defaults(), self.style_cfg, update=True
         )
 
         # check if the user-defined values are valid
