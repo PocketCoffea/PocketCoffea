@@ -18,6 +18,15 @@ def get_rho(events, nano_version):
         return events.fixedGridRhoFastjetAll
 
 
+def event_number_per_jet(events, jets):
+    """The event number of each jet as uint64, one of the seeds of the JER smearing.
+
+    It must stay an integer: correctionlib converts the seed to a 32-bit int, which is not
+    defined for a float of 2^31 or more (all such events then get the same seed).
+    """
+    return ak.values_astype(ak.broadcast_arrays(events.event, jets.pt)[0], np.uint64)
+
+
 def add_jec_variables(jets, event_rho, isMC=True, gen_match_dr=None, nomatch_value=0.0):
     """Add the inputs of the JEC/JER evaluation (pt_raw, mass_raw, event_rho, pt_gen).
 
@@ -1054,7 +1063,7 @@ def jet_correction_corrlib(
     jets_jagged = add_jec_variables(jets_jagged, rho, isMC, gen_match_dr=cone / 2, nomatch_value=-1.0)
 
     if ("event_id" not in jets_jagged.fields) and (apply_jer or jer_syst):
-        jets_jagged["event_id"] = ak.ones_like(jets_jagged.pt) * events.event
+        jets_jagged["event_id"] = event_number_per_jet(events, jets_jagged)
     if ("run_nr" not in jets_jagged.fields):
         jets_jagged["run_nr"] = ak.ones_like(jets_jagged.pt) * events.run
 
@@ -1269,7 +1278,7 @@ def msoftdrop_correction(
     counts = ak.num(jets_jagged)
 
     # Create new branch for jets to store the event and run number
-    jets_jagged["event_id"] = ak.ones_like(jets_jagged.pt) * events.event
+    jets_jagged["event_id"] = event_number_per_jet(events, jets_jagged)
     jets_jagged["run_nr"] = ak.ones_like(jets_jagged.pt) * events.run
 
     nano_version = chunk_metadata.get("nano_version", 9)
