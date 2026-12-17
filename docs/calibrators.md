@@ -107,6 +107,7 @@ PocketCoffea provides several ready-to-use calibrators in `pocket_coffea.lib.cal
 - **Purpose**: Applies electron energy scale (data) and resolution smearing (MC) corrections
 - **Collections**: `["Electron.pt", "Electron.pt_original"]`
 - **Variations**: `"ele_scaleUp/Down"`, `"ele_smearUp/Down"` (MC only)
+- **Random numbers**: the smearing draws one normal number per electron from a correctionlib `hashprng` keyed on the event number, the luminosity block and the supercluster eta and phi of the electron (`lib/object_random.py`). An electron gets the same smeared pT whatever the chunk size, the input file (NanoAOD, skim or hadd-ed skim) or the skim cuts. `ele_smearUp/Down` reuse the nominal number.
 
 ### MuonsCalibrator
 - **Name**: `"muons_scale_and_resolution"`
@@ -118,6 +119,7 @@ PocketCoffea provides several ready-to-use calibrators in `pocket_coffea.lib.cal
 - **Name**: `"muons_rochester"` (in `lib/calibrators/legacy/legacy_calibrators.py`)
 - **Purpose**: Rochester muon momentum corrections with the official RoccoR code (`kScaleDT` for data, `kSpreadMC`/`kSmearMC` for MC). Enabled per year by `lepton_scale_factors.muon_sf.rochester.apply`.
 - **Collections**: `["Muon.pt", "Muon.pt_original"]`
+- **Random numbers**: `kSmearMC` (muons without a gen match) takes a uniform number drawn the same way as for the electrons, from the event number, the luminosity block and the eta and phi of the muon, so it does not depend on the chunk or the input file either.
 - **Variations** (MC only), selected by `lepton_scale_factors.muon_sf.rochester.variations`:
   - `total` (default): `"muon_roccorUp/Down"`, the official RoccoR total uncertainty (RMS of the 100 statistical replicas and the 4 systematic sets in quadrature).
   - `sources`: `"muon_roccor_{stat,Zpt,Ewk,deltaM,Ewk2}Up/Down"`, one per RoccoR error set. `stat` is the RMS of the replicas; the systematic sources are signed (`Up` = the varied set, `Down` = its mirror). The sources in quadrature give the `total` variation. RoccoR does not separate scale and resolution: each set changes both.

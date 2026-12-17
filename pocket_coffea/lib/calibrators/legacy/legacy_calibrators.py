@@ -5,7 +5,8 @@ import cachetools
 import copy
 from pocket_coffea.lib.calibrators.legacy.legacy_jet_correction import jet_correction
 from pocket_coffea.lib.calibrators.legacy.roccor_wrapper import RoccoR as RoccoRWrapper
-from pocket_coffea.utils.utils import get_random_seed, get_nano_version
+from pocket_coffea.utils.utils import get_nano_version
+from pocket_coffea.lib.object_random import object_uniform
 
 class JetsCalibrator(Calibrator):
     """
@@ -426,12 +427,10 @@ class MuonsRochesterCalibrator(Calibrator):
                 ak.where(mu.genPartIdx >= 0, mu.matched_gen.pt, ak.zeros_like(mu.pt))
             )).astype(np.float64)
             nl  = ak.to_numpy(mu_flat.nTrackerLayers).astype(np.int32)
-            try:
-                seed = get_random_seed(events.metadata, salt="RochesterCalibrator")
-            except KeyError:
-                seed = 12345  # fallback for testing
-            rng = np.random.default_rng(seed)
-            u = rng.uniform(0.0, 1.0, size=len(pt))
+            # Drawn from the event number, luminosity block, eta and phi of the muon, so
+            # that it does not depend on the chunk, the file or the other muons.
+            u = object_uniform(events["event"], events["luminosityBlock"], mu.eta, mu.phi,
+                               stream="muon_rochester")
 
             # kSpreadMC for gen-matched muons, kSmearMC for the others,
             # each evaluated only on its own subset
