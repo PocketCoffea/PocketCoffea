@@ -20,15 +20,65 @@ def is_rootcompat(a):
     return False
 
 
+def _coffea_derived_fields(events):
+    """Flat names (``Collection_field``) of the fields that coffea's NanoAODSchema
+    computes from the branches when it reads a file: the global index (``...G``) of
+    every cross-reference and the nested and special indices built from them, such as
+    ``Jet_genJetIdxG`` and ``GenPart_distinctParentIdxG``; from coffea 2025 also the
+    constant fields it adds (``Jet_charge`` = 0, ...) and the aliases
+    (``CorrT1METJet_pt`` for ``CorrT1METJet_rawPt``, when the original is in
+    ``events``). They are not branches of the input, some are slow to compute, and
+    coffea builds them again when the skim is read, so they are not written."""
+    from coffea.nanoevents import NanoAODSchema
+
+    def present(name):
+        collection, _, field = name.partition("_")
+        return collection in events.fields and field in events[collection].fields
+
+    return (
+        {name + "G" for name in NanoAODSchema.all_cross_references}
+        | set(NanoAODSchema.nested_items)
+        | set(NanoAODSchema.nested_index_items)
+        | set(NanoAODSchema.special_items)
+        | set(getattr(NanoAODSchema, "full_like_items", {}))
+        | {alias for alias, original in getattr(NanoAODSchema, "alias_items", {}).items() if present(original)}
+    )
+
+
+def _cache_keys(events):
+    """Keys of the lazy-array caches of ``events`` (awkward 1; none otherwise)."""
+    return {key for cache in (getattr(events, "caches", None) or []) for key in cache.keys()}
+
+
+def _drop_new_cache_entries(events, keys_before):
+    """Remove from the caches of ``events`` the arrays read since ``keys_before``.
+
+    NanoEvents caches every branch it reads for the whole chunk, before the skim
+    mask is applied. Without this, every branch written to the skim would stay in
+    memory at the size of the input chunk for the rest of the processing. A branch
+    that is needed later is read again."""
+    for cache in getattr(events, "caches", None) or []:
+        for key in [k for k in cache.keys() if k not in keys_before]:
+            cache.pop(key, None)
+
+
 def uproot_writeable(events):
-    """Restrict to columns that uproot can write compactly"""
+    """Restrict to columns that uproot can write compactly, without the fields
+    coffea computes (see ``_coffea_derived_fields``). The arrays read for this are
+    released from the events' cache after each collection."""
+    derived = _coffea_derived_fields(events)
+    cached = _cache_keys(events)
     out = {}
-    for bname in events.fields:
+    # None at the end releases the arrays of the last collection too
+    for bname in list(events.fields) + [None]:
+        _drop_new_cache_entries(events, cached)
+        if bname is None:
+            break
         if events[bname].fields:
             b = {
                 n: ak.packed(ak.without_parameters(events[bname][n]))
                 for n in events[bname].fields
-                if is_rootcompat(events[bname][n])
+                if f"{bname}_{n}" not in derived and is_rootcompat(events[bname][n])
             }
             if not b:
                 # A collection whose fields are all option/union typed (e.g. a
