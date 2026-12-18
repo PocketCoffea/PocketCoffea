@@ -169,6 +169,7 @@ def test_transitive_carriers_are_declared():
 INDIRECT = {
     "setuptools": "uproot 4 imports pkg_resources; <71 keeps it (DEP-012)",
     "boost-histogram": "version floor for hist",
+    "zstandard": "uproot needs it to write the ZSTD-compressed skims (workflows/base.py)",
 }
 
 KNOWN_UNUSED = set()
@@ -185,6 +186,13 @@ def test_every_requirement_is_used():
         and _canonical(r.name) not in KNOWN_UNUSED
     ]
     assert not unused, f"required by requirements.txt but imported by no file under pocket_coffea/: {unused}"
+
+
+def test_zstandard_required():
+    # Skims are written with uproot.ZSTD compression; uproot 4 and coffea 0.7 do not
+    # require zstandard, so without it every chunk with events to write fails.
+    _requirement("zstandard")
+    assert "uproot.ZSTD(" in (PACKAGE / "workflows" / "base.py").read_text()
 
 
 def test_keras_not_required():
