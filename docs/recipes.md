@@ -54,6 +54,98 @@ Trigger cuts read raw NanoAOD branches and therefore belong in `skim`, never in
 `preselections` — object corrections happen *after* the skim, inside the calibration loop.
 :::
 
+## Trigger object matching
+
+NanoAOD stores the HLT objects that fired the trigger in the `TrigObj` collection (`pt`, `eta`,
+`phi`, `id`, `filterBits`, ...). An offline object (e.g. a jet) is *matched* if at least one trigger
+object of the requested type lies within a given deltaR from it. The matching is not unique: two
+offline jets can be matched to the same trigger object.
+
+The matching is implemented in `pocket_coffea.lib.triggers` and can be used at two levels:
+
+- **on the events**, with the `get_trigger_object_matching` cut factory
+  (`pocket_coffea.lib.cut_functions`);
+- **on the objects**, with `trigger_object_matching_mask`, e.g. to store a per-object flag in the
+  workflow.
+
+### Event selection
+
+The selection "a trigger-object matching is performed using all the selected jets in the event
+with a deltaR(trigger obj., jet) < 0.5" is:
+
+```python
+from pocket_coffea.lib.cut_functions import get_nObj_min, get_trigger_object_matching
+
+cfg = Configurator(
+    ...
+    preselections=[
+        get_nObj_min(4, coll="JetGood"),   # at least 4 selected jets
+        get_trigger_object_matching(
+            collection="JetGood",      # offline objects to match
+            trigger_object_id="Jet",   # match only to the jet trigger objects (TrigObj.id == 1)
+            dr_max=0.5,
+            min_matched="all",         # every JetGood must be matched (default)
+        ),
+    ],
+)
+```
+
+`min_matched` defines when the event passes:
+
+- `"all"` (default): every object of `collection` is matched. An event with no objects in
+  `collection` passes, so apply the cut after a selection on the number of objects.
+- an integer N: at least N objects of `collection` are matched, e.g. `min_matched=4` to require
+  that four selected jets correspond to jet trigger objects.
+
+### Per-object matching
+
+`trigger_object_matching_mask(objects, trigger_objects, dr_max, trigger_object_id)` returns a
+boolean array with the same structure as `objects`, True for the matched objects. It can be used in
+the workflow to flag (or select) the matched objects, e.g. in `apply_object_preselection`:
+
+```python
+from pocket_coffea.lib.triggers import trigger_object_matching_mask
+
+self.events["JetGood"] = ak.with_field(
+    self.events.JetGood,
+    trigger_object_matching_mask(
+        self.events.JetGood, self.events.TrigObj, dr_max=0.5, trigger_object_id="Jet"
+    ),
+    "trigger_matched",
+)
+```
+
+Storing a flag keeps all the jets for the rest of the analysis; filtering the collection with the
+mask instead (`self.events.JetGood[mask]`) changes every quantity computed from it downstream.
+
+### Type of the trigger objects
+
+`trigger_object_id` selects the trigger objects by their `TrigObj.id`. It accepts a name, a numeric
+value or a list of them (e.g. `["Electron", "Photon"]`). The values are listed in
+`pocket_coffea.lib.triggers.TRIGGER_OBJECT_IDS`:
+
+| Name | `TrigObj.id` | Name | `TrigObj.id` |
+| --- | --- | --- | --- |
+| `Jet` | 1 | `Electron` | 11 |
+| `MET` | 2 | `Muon` | 13 |
+| `HT` | 3 | `Tau` | 15 |
+| `MHT` | 4 | `Photon` | 22 |
+| `FatJet` | 6 | `BoostedTau` | 1515 (from NanoAOD v12) |
+
+These ids are defined in CMSSW (`PhysicsTools/NanoAOD/python/triggerObjects_cff.py`) and are the
+same in NanoAOD v9, v12 and v15, so they can be written in the configuration once for all the
+data-taking periods. If `trigger_object_id` is not given, the objects are matched to *any* trigger
+object (a jet could then be matched to a muon or an HT trigger object).
+
+### Filter bits
+
+The matching does not use `TrigObj.filterBits`, whose meaning changes with the NanoAOD version (see
+the [NanoAOD documentation](https://cms-xpog.docs.cern.ch/autoDoc/)). To match only to the trigger
+objects passing a given filter, build that collection in the workflow (e.g.
+`self.events["TrigObjMyFilter"] = trigobj[(trigobj.filterBits & (1 << bit)) > 0]`) and pass its
+name with `trigger_collection="TrigObjMyFilter"` to the cut, or the collection itself to
+`trigger_object_matching_mask`.
+
 ## Define a new cut function
 
 A selection is a `Cut` object (`pocket_coffea.lib.cut_definition.Cut`) wrapping a function
