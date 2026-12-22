@@ -1,18 +1,104 @@
+import importlib
+
 import click
 from rich import print
 
 import pocket_coffea
-from pocket_coffea.scripts import merge_columns, merge_outputs, split_output
-from pocket_coffea.scripts.check_jobs import check_jobs
-from pocket_coffea.scripts.dataset.build_datasets import build_datasets
-from pocket_coffea.scripts.dataset.dataset_query import dataset_discovery_cli
-from pocket_coffea.scripts.hadd_skimmed_files import hadd_skimmed_files
-from pocket_coffea.scripts.inspect_job import inspect_job
-from pocket_coffea.scripts.make_config import make_config
-from pocket_coffea.scripts.plot.make_plots import make_plots
-from pocket_coffea.scripts.plot.plot_cutflow import plot_cutflow
-from pocket_coffea.scripts.print_parameters import print_parameters
-from pocket_coffea.scripts.runner import run
+# The subcommands: name, "module:attribute" of the click command, line in `pocket-coffea --help`.
+# A module is imported only when its command is used: all of them together take seconds to import,
+# and one that cannot be imported must not stop the other commands.
+COMMANDS = {
+    "build-datasets": (
+        "pocket_coffea.scripts.dataset.build_datasets:build_datasets",
+        "Build dataset fileset in json format",
+    ),
+    "check-jobs": (
+        "pocket_coffea.scripts.check_jobs:check_jobs",
+        "Monitor and resubmit the jobs of a manual-job executor",
+    ),
+    "dataset-discovery-cli": (
+        "pocket_coffea.scripts.dataset.dataset_query:dataset_discovery_cli",
+        "CLI for interactive dataset discovery.",
+    ),
+    "hadd-skimmed-files": (
+        "pocket_coffea.scripts.hadd_skimmed_files:hadd_skimmed_files",
+        "Regroup skimmed datasets by joining different files (like hadd for ROOT files)",
+    ),
+    "inspect-job": (
+        "pocket_coffea.scripts.inspect_job:inspect_job",
+        "Print the content of a job (jobs_dir/fileset_job_*.json).",
+    ),
+    "make-config": (
+        "pocket_coffea.scripts.make_config:make_config",
+        "Create a template for an analysis configuration with PocketCoffea",
+    ),
+    "make-plots": (
+        "pocket_coffea.scripts.plot.make_plots:make_plots",
+        "Plot histograms produced by PocketCoffea processors",
+    ),
+    "merge-columns": (
+        "pocket_coffea.scripts.merge_columns:main",
+        "Merge chunks of exported columns.",
+    ),
+    "merge-outputs": (
+        "pocket_coffea.scripts.merge_outputs:main",
+        "Merge coffea output files",
+    ),
+    "plot-cutflow": (
+        "pocket_coffea.scripts.plot.plot_cutflow:plot_cutflow",
+        "Plot cutflow histograms from PocketCoffea output files.",
+    ),
+    "print-parameters": (
+        "pocket_coffea.scripts.print_parameters:print_parameters",
+        "Print the parameters from the PocketCoffea configuration",
+    ),
+    "run": (
+        "pocket_coffea.scripts.runner:run",
+        "Run an analysis on NanoAOD files using PocketCoffea processors",
+    ),
+    "split-output": (
+        "pocket_coffea.scripts.split_output:main",
+        "Split coffea output files",
+    ),
+}
+
+
+class LazyCommands(dict):
+    """The commands of a click group. A string "module:attribute" is replaced by the command it names when it is read."""
+
+    def __getitem__(self, name):
+        command = super().__getitem__(name)
+        if isinstance(command, str):
+            module, attribute = command.split(":")
+            command = getattr(importlib.import_module(module), attribute)
+            self[name] = command
+        return command
+
+    def get(self, name, default=None):
+        return self[name] if name in self else default
+
+    def values(self):
+        return [self[name] for name in self]
+
+    def items(self):
+        return [(name, self[name]) for name in self]
+
+
+class LazyGroup(click.Group):
+    """A click group that lists its commands without importing them."""
+
+    def format_commands(self, ctx, formatter):
+        names = self.list_commands(ctx)
+        limit = formatter.width - 6 - max(len(name) for name in names)
+        rows = []
+        for name in names:
+            # A command added with add_command is not in the table, and is loaded already
+            command = click.Command(name, help=COMMANDS[name][1]) if name in COMMANDS else self.commands[name]
+            if not command.hidden:
+                rows.append((name, command.get_short_help_str(limit)))
+        with formatter.section("Commands"):
+            formatter.write_dl(rows)
+
 
 title = r"""[dodger_blue1]
     ____             __        __  ______      ________
@@ -24,7 +110,11 @@ title = r"""[dodger_blue1]
 """
 
 
-@click.group(invoke_without_command=True)
+@click.group(
+    cls=LazyGroup,
+    commands=LazyCommands({name: target for name, (target, _) in COMMANDS.items()}),
+    invoke_without_command=True,
+)
 @click.pass_context
 @click.option(
     "-v", "--version", default=False, help="Print PocketCoffea package version"
@@ -40,21 +130,6 @@ def cli(ctx, version):
     if version:
         print(f"PocketCoffea version: {pocket_coffea.__version__}")
     pass
-
-
-cli.add_command(make_config)
-cli.add_command(build_datasets)
-cli.add_command(dataset_discovery_cli)
-cli.add_command(run)
-cli.add_command(make_plots)
-cli.add_command(plot_cutflow, name="plot-cutflow")
-cli.add_command(hadd_skimmed_files)
-cli.add_command(merge_outputs.main, name="merge-outputs")
-cli.add_command(split_output.main, name="split-output")
-cli.add_command(merge_columns.main, name="merge-columns")
-cli.add_command(print_parameters)
-cli.add_command(check_jobs)
-cli.add_command(inspect_job)
 
 
 if __name__ == "__main__":
