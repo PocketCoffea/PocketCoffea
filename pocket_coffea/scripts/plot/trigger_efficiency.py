@@ -167,7 +167,7 @@ def save_corrections(corrections):
             outfile_triggersf = overwrite_check(outfile_triggersf)
             print(f"Saving semileptonic trigger scale factors in {outfile_triggersf}")
             with open(outfile_triggersf, "w") as fout:
-                fout.write(cset.json(exclude_unset=True))
+                fout.write(cset.model_dump_json(exclude_unset=True))
             fout.close()
             if 'hist_axis_y' not in correction['nominal'].keys():
                 extra_args = {'histname' : histname, 'year' : year, 'config' : style_cfg, 'cat' : cat, 'fontsize' : fontsize}

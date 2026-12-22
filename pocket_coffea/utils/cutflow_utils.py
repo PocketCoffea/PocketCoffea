@@ -47,7 +47,7 @@ def get_luminosity_text(year: str) -> str:
     if year in by_year:
         # The format is like "${pico_to_femto:${lumi.picobarns.2017.tot}}"
         # We need to extract the actual luminosity value
-        return f"$\mathcal{{L}}$ = {by_year[year]:.2f} fb$^{{-1}}$"
+        return rf"$\mathcal{{L}}$ = {by_year[year]:.2f} fb$^{{-1}}$"
     elif year == 'all':
         return "13.6 TeV"
     else:

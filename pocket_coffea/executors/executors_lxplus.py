@@ -137,7 +137,7 @@ class DaskExecutorFactory(ExecutorFactoryABC):
                 scheduler_options={"port": n_port, "host": socket.gethostname()},
                 log_directory = f"{self.outputdir}/{log_folder}",
                 # shared_temp_directory="/tmp"
-                job_extra={
+                job_extra_directives={
                     "log": f"{self.outputdir}/{log_folder}/dask_job_output.log",
                     "output": f"{self.outputdir}/{log_folder}/dask_job_output.out",
                     "error": f"{self.outputdir}/{log_folder}/dask_job_output.err",
@@ -145,7 +145,7 @@ class DaskExecutorFactory(ExecutorFactoryABC):
                     "when_to_transfer_output": "ON_EXIT",
                     "+JobFlavour": f'"{self.run_options["queue"]}"'
                 },
-                env_extra=get_worker_env(self.run_options,self.x509_path,"dask"),
+                job_script_prologue=get_worker_env(self.run_options,self.x509_path,"dask"),
             )
 
         #Cluster adaptive number of jobs only if requested
