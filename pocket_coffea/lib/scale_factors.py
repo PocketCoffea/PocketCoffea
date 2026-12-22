@@ -358,15 +358,36 @@ def sf_mu(params, events, year, key='', with_variations=True):
         ak.num(mu_pt),
     )
 
-    # Clip pt to the minimum allowed range for the trigger SF maps.
-    # The MUO-POG muon trigger SF maps (e.g. NUM_IsoMu24) have a minimum pt bound of 26.0 GeV.
-    if key == 'trigger':
-        mu_pt_flat = np.clip(mu_pt_flat, 26.0, 9999.0)
-
     sf, sfup, sfdown = get_mu_sf(params, year, mu_pt_flat, mu_eta_flat, mu_counts, key, with_variations)
 
     # The SF arrays corresponding to all the muons are multiplied along the
     # muon axis in order to obtain a per-event scale factor.
+    return _prod(sf), _prod(sfup), _prod(sfdown)
+
+def sf_mu_leading_trigger(params, events, year, with_variations=True):
+    '''
+    Computes the per-event muon trigger by only evaluating the SF for the leading muon in each event.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
+    '''
+    coll = params.lepton_scale_factors.muon_sf.collection
+    muons = events[coll]
+    muons_sorted = muons[ak.argsort(muons.pt, axis=1, ascending=False)]
+
+    leading_muons = muons_sorted[:, :1]
+    mu_pt_flat = ak.flatten(leading_muons.pt)
+    mu_pt_flat = np.clip(mu_pt_flat, 26.0, 9999.0)
+    mu_counts = ak.num(leading_muons.pt)
+
+    if year in ["2023_preBPix", "2023_postBPix", "2024", "2025","2026"]:
+        # Starting from 2023 SFs require non-abs value of eta:
+        mu_eta_flat = ak.flatten(leading_muons.eta)
+    else:
+        mu_eta_flat = abs(ak.flatten(leading_muons.eta))
+
+    sf, sfup, sfdown = get_mu_sf(params, year, mu_pt_flat, mu_eta_flat, mu_counts, key='trigger',
+                                 with_variations=with_variations)
+    assert  ak.all(ak.num(sf, axis=1) <= 1), "More than one SF returned for an event" #sanity check
+   
     return _prod(sf), _prod(sfup), _prod(sfdown)
 
 

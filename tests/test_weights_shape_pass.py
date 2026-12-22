@@ -121,7 +121,7 @@ VARIED = {"up", "down", "systup", "systdown", "sfup", "sfdown"}
     (common.SF_ele_trigger, "2022_preEE"),
     (common.SF_mu_id, "2022_preEE"),
     (common.SF_mu_iso, "2022_preEE"),
-    (common.SF_mu_trigger, "2022_preEE"),
+    (common.SF_mu_leading_trigger, "2022_preEE"),
     (common.SF_mu_promptMVA, "2022_preEE"),
     (common.SF_mu_promptMVA, "2024"),  # product of two maps
     (common.SF_jet_puId, "2018"),
