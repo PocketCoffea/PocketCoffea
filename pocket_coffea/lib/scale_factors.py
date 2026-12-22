@@ -351,11 +351,8 @@ def sf_mu_leading_trigger(params, events, year):
     mu_pt_flat = np.clip(mu_pt_flat, 26.0, 9999.0)
     mu_counts = ak.num(leading_muons.pt)
 
-    if year in ["2023_preBPix", "2023_postBPix", "2024", "2025","2026"]:
-        # Starting from 2023 SFs require non-abs value of eta:
-        mu_eta_flat = ak.flatten(leading_muons.eta)
-    else:
-        mu_eta_flat = abs(ak.flatten(leading_muons.eta))
+    # Signed eta, as in get_mu_sf: maps binned in |eta| take abs(eta) themselves.
+    mu_eta_flat = ak.flatten(leading_muons.eta)
 
     sf, sfup, sfdown = get_mu_sf(params, year, mu_pt_flat, mu_eta_flat, mu_counts, key='trigger')
     assert  ak.all(ak.num(sf, axis=1) <= 1), "More than one SF returned for an event" #sanity check

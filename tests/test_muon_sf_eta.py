@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from omegaconf.errors import MissingMandatoryValue
 
-from pocket_coffea.lib.scale_factors import get_mu_sf
+from pocket_coffea.lib.scale_factors import get_mu_sf, sf_mu_leading_trigger
 from pocket_coffea.parameters import defaults
 
 ETA = np.array([-2.2, -1.5, -1.0, -0.4, 0.4, 1.0, 1.5, 2.2])
@@ -70,6 +70,21 @@ def test_2022_trigger_sf_uses_signed_eta(params, year):
     np.testing.assert_allclose(sf, ref.evaluate(ETA, PT, "nominal"))
     # The map is not symmetric in eta, so |eta| would give other values
     assert not np.allclose(sf[:4], sf[4:][::-1])
+
+
+@pytest.mark.parametrize("year", ["2022_preEE", "2022_postEE"])
+def test_2022_leading_muon_trigger_sf_uses_signed_eta(params, year):
+    mu = params.lepton_scale_factors.muon_sf
+    # The leading muon of each event is at ETA, behind a softer muon at the opposite eta
+    muons = ak.zip({
+        "pt": ak.Array([[10.0, 30.0]] * len(ETA)),
+        "eta": ak.Array([[-eta, eta] for eta in ETA]),
+    })
+    events = ak.zip({mu.collection: muons}, depth_limit=1)
+    sf, sfup, sfdown = sf_mu_leading_trigger(params, year=year, events=events)
+    ref = correctionlib.CorrectionSet.from_file(mu.JSONfiles[year].file)[mu.sf_name[year].trigger]
+    for got, variation in zip((sf, sfup, sfdown), ("nominal", "systup", "systdown")):
+        np.testing.assert_allclose(ak.to_numpy(got), ref.evaluate(ETA, PT, variation), err_msg=variation)
 
 
 def test_every_muon_sf_matches_the_file_at_signed_eta(params):
