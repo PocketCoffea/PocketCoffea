@@ -1,8 +1,6 @@
 from pocket_coffea.executors.executors_base import ExecutorFactoryABC
 from pocket_coffea.executors.executors_base import IterativeExecutorFactory, FuturesExecutorFactory
 from coffea import processor as coffea_processor
-from dask.distributed import Client, PipInstall, Worker, WorkerPlugin
-from distributed.diagnostics.plugin import UploadFile
 import time
 
 class FuturesExecutorFactoryINFN(FuturesExecutorFactory):
@@ -15,20 +13,28 @@ class IterativeExecutorFactoryINFN(IterativeExecutorFactory):
         super().set_env()
         os.environ['X509_CERT_DIR']="/cvmfs/grid.cern.ch/etc/grid-security/certificates/"
 
-class SetProxyPlugin(WorkerPlugin):
+def make_set_proxy_plugin(proxy_name='proxy'):
+    '''Worker plugin that points X509_USER_PROXY to the uploaded proxy file.
+    distributed is imported here, not at module level: it is optional (extra "dask").
+    '''
+    from distributed import WorkerPlugin
 
-    def __init__(self, proxy_name='proxy'):
-        self.proxy_name = proxy_name
-        
-    async def setup(self, worker: Worker):
-        import os
-        working_dir = worker.local_directory
-        os.environ['X509_USER_PROXY'] = working_dir + '/' + self.proxy_name
-        os.environ['X509_CERT_DIR']="/cvmfs/grid.cern.ch/etc/grid-security/certificates/"
-        try:
-            os.chmod(working_dir + '/' + self.proxy_name, 0o400)
-        except:
-            print("Unable to modify proxyfile permissions, they may be already modified")
+    class SetProxyPlugin(WorkerPlugin):
+
+        def __init__(self, proxy_name='proxy'):
+            self.proxy_name = proxy_name
+
+        async def setup(self, worker):
+            import os
+            working_dir = worker.local_directory
+            os.environ['X509_USER_PROXY'] = working_dir + '/' + self.proxy_name
+            os.environ['X509_CERT_DIR']="/cvmfs/grid.cern.ch/etc/grid-security/certificates/"
+            try:
+                os.chmod(working_dir + '/' + self.proxy_name, 0o400)
+            except:
+                print("Unable to modify proxyfile permissions, they may be already modified")
+
+    return SetProxyPlugin(proxy_name=proxy_name)
 
 class DaskExecutorFactory(ExecutorFactoryABC):
 
@@ -44,6 +50,8 @@ class DaskExecutorFactory(ExecutorFactoryABC):
         
     def setup(self):
         ''' Start the DASK cluster here'''
+        from distributed import Client
+        from distributed.diagnostics.plugin import UploadFile
         # At INFN AF, the best way to handle DASK clusters is to create them via the Dask labextension and then connect the client to it in your code
         self.dask_client = Client(address=str(self.sched_url))
         self.dask_client.restart()
@@ -52,7 +60,7 @@ class DaskExecutorFactory(ExecutorFactoryABC):
         except:
             print("Unable to upload proxyfile, it may be already uploaded")
         # get file name from path
-        self.dask_client.register_worker_plugin(SetProxyPlugin(proxy_name=self.proxy_path.split("/")[-1]))
+        self.dask_client.register_worker_plugin(make_set_proxy_plugin(proxy_name=self.proxy_path.split("/")[-1]))
         
     def customized_args(self):
         args = super().customized_args()

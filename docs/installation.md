@@ -140,6 +140,19 @@ The PocketCoffea package has been published on Pypi. It can be installed with
 $ pip install pocket-coffea
 ```
 
+Some features need packages that a plain install leaves out. Install them with the matching extra, e.g.
+`pip install "pocket-coffea[dask,parsl]"`:
+
+| Extra | For |
+|---|---|
+| `dask` | the dask executors |
+| `dask-lxplus` | `dask@lxplus` (adds `dask-lxplus` to `dask`) |
+| `parsl` | the parsl executors and `Dataset.download` |
+| `law` | the law workflow tasks in `pocket_coffea.law_tasks` |
+| `ml` | the prompt-MVA lepton evaluator and other ML inference tools |
+| `parton` | the `parton` PDF library, available in the image |
+| `test` | running the test suite |
+
 Using the apptainer image is the recommened way of working with the package (on lxplus). 
 
 ## Manual installation in a Python environment
