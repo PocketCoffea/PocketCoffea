@@ -640,25 +640,16 @@ def merge_regressed_jets(
     return ak.where(ref_jets[tagger] >= threshold, high, low)
 
 
-def CvsLsorted(jets,temp=None):    
-    if temp is not None:
-        raise NotImplementedError(f"Using the tagger name while calling `CvsLsorted` is deprecated. Please use `jet_tagger={temp}` as an argument to `jet_selection`.")
+def CvsLsorted(jets):
     return jets[ak.argsort(jets["btagCvL"], axis=1, ascending=False)]
 
-def ProbBsorted(jets,temp=None):    
-    if temp is not None:
-        raise NotImplementedError(f"Using the tagger name while calling `ProbBsorted` is deprecated. Please use `jet_tagger={temp}` as an argument to `jet_selection`.")
+def ProbBsorted(jets):
     return jets[ak.argsort(jets["btagB"], axis=1, ascending=False)]
 
-def CCsorted(fatjets,temp=None):    
-    if temp is not None:
-        raise NotImplementedError(f"Using the tagger name while calling `CCsorted` is deprecated. Please use `jet_tagger={temp}` as an argument to `jet_selection`.")
+def CCsorted(fatjets):
     return fatjets[ak.argsort(fatjets["btagCC"], axis=1, ascending=False)]
 
-def get_dijet(jets, taggerVars=True, remnant_jet = False):
-    if isinstance(taggerVars,str):
-        raise NotImplementedError(f"Using the tagger name while calling `get_dijet` is deprecated. Please use `jet_tagger={taggerVars}` as an argument to `jet_selection`.")
-    
+def get_dijet(jets, isReco=True, remnant_jet=False):
     fields = {
         "pt": 0.,
         "eta": 0.,
@@ -674,12 +665,10 @@ def get_dijet(jets, taggerVars=True, remnant_jet = False):
         "mass": 0.,
     }
 
+    njet = ak.num(jets, axis=1)
     jets = ak.pad_none(jets, 2)
-    njet = ak.num(jets[~ak.is_none(jets, axis=1)])
     
     dijet = jets[:, 0] + jets[:, 1]
-    if remnant_jet:
-        remnant = jets[:, 2:]
 
     for var in fields.keys():
         fields[var] = ak.where(
@@ -689,12 +678,12 @@ def get_dijet(jets, taggerVars=True, remnant_jet = False):
         )
         
     if remnant_jet:
+        remnant = jets[:, 2:]
+        idx = ak.argmax(remnant.pt, axis=1, keepdims=True)
+        remnant = remnant[idx]
         for var in fields_remnant.keys():
-            fields_remnant[var] = ak.where(
-                (njet > 2),
-                ak.sum(getattr(remnant, var), axis=1),
-                fields_remnant[var]
-            )
+            fields_remnant[var] = ak.fill_none(
+                getattr(remnant[:, 0], var), 0.)
 
     fields["deltaR"] = ak.where( (njet >= 2), jets[:,0].delta_r(jets[:,1]), -1)
     fields["deltaPhi"] = ak.where( (njet >= 2), abs(jets[:,0].delta_phi(jets[:,1])), -1)
@@ -708,24 +697,27 @@ def get_dijet(jets, taggerVars=True, remnant_jet = False):
     fields["j1mass"] = ak.where( (njet >= 2), jets[:,0].mass, -1)
     fields["j2mass"] = ak.where( (njet >= 2), jets[:,1].mass, -1)
 
-
-    if taggerVars:
-        '''This dijet fuction should work for GenJets as well. But the btags are not available for them
-        Thus, one has to check if a Jet is a GenJet or reco Jet. The jetId variable is only available in reco Jets'''
+    fields["lead_pt"]    = ak.where( njet >= 2, ak.max(ak.Array([jets[:, 0].pt, jets[:, 1].pt]), axis=0), -1)
+    fields["sublead_pt"] = ak.where( njet >= 2, ak.min(ak.Array([jets[:, 0].pt, jets[:, 1].pt]), axis=0), -1)
+    
+    if isReco:
+        '''The get_dijet() fuction should work for GenJets as well. But the tagging scores are not available for them.     
+        Thus, one has to specify in the function if the Jet collection is GenJet and not Reco.'''
         fields["j1CvsL"] = ak.where( (njet >= 2), jets[:,0]["btagCvL"], -1)
         fields["j2CvsL"] = ak.where( (njet >= 2), jets[:,1]["btagCvL"], -1)
         fields["j1CvsB"] = ak.where( (njet >= 2), jets[:,0]["btagCvB"], -1)
         fields["j2CvsB"] = ak.where( (njet >= 2), jets[:,1]["btagCvB"], -1)
-    
-    dijet = ak.zip(fields, with_name="PtEtaPhiMCandidate")
-    if remnant_jet:
-        remnant = ak.zip(fields_remnant, with_name="PtEtaPhiMCandidate")
+        fields["j1B"] = ak.where( (njet >= 2), jets[:,0]["btagB"], -1)
+        fields["j2B"] = ak.where( (njet >= 2), jets[:,1]["btagB"], -1)
+        fields["j1BvsL"] = fields["j1B"]
+        fields["j2BvsL"] = fields["j2B"]
 
+    dijet = ak.zip(fields, with_name="PtEtaPhiMCandidate")
     if not remnant_jet:
         return dijet
     else:
+        remnant = ak.zip(fields_remnant, with_name="PtEtaPhiMCandidate")
         return dijet, remnant
-
 
 # JER smearing node, identical to jer_smear.json of the JERC application tutorial
 # (https://gitlab.cern.ch/cms-analysis/jme/jerc-application-tutorial).
