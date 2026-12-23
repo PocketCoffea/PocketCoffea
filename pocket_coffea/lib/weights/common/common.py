@@ -58,7 +58,8 @@ XS = WeightLambda.wrap_func(
 pileup = WeightLambda.wrap_func(
     name="pileup",
     function=lambda params, metadata, events, size, shape_variations:
-        sf_pileup_reweight(params, events, metadata["year"]),
+        sf_pileup_reweight(params, events, metadata["year"],
+                           with_variations=shape_variations == "nominal"),
     has_variations=True  # no list of variations it means only up and down
     )
 
@@ -66,28 +67,31 @@ pileup = WeightLambda.wrap_func(
 SF_ele_reco = WeightLambda.wrap_func(
     name="sf_ele_reco",
     function=lambda params, metadata, events, size, shape_variations:
-        sf_ele_reco(params, events, metadata["year"]),
+        sf_ele_reco(params, events, metadata["year"],
+                    with_variations=shape_variations == "nominal"),
     has_variations=True
     )
 
 SF_ele_id = WeightLambda.wrap_func(
     name="sf_ele_id",
     function=lambda params, metadata, events, size, shape_variations:
-        sf_ele_id(params, events, metadata["year"]),
+        sf_ele_id(params, events, metadata["year"],
+                  with_variations=shape_variations == "nominal"),
     has_variations=True
     )
 
 SF_ele_promptMVA = WeightLambda.wrap_func(
     name="sf_ele_promptMVA",
     function=lambda params, metadata, events, size, shape_variations:
-        sf_ele_promptmva(params, events, metadata["year"]),
+        sf_ele_promptmva(params, events, metadata["year"],
+                         with_variations=shape_variations == "nominal"),
     has_variations=True
     )
 
 SF_ele_trigger = WeightLambda.wrap_func(
     name="sf_ele_trigger",
     function=lambda params, metadata, events, size, shape_variations: sf_ele_trigger(
-        params, events, metadata["year"]
+        params, events, metadata["year"], with_variations=shape_variations == "nominal"
     ),
     has_variations=True,
 )
@@ -95,28 +99,32 @@ SF_ele_trigger = WeightLambda.wrap_func(
 SF_mu_id = WeightLambda.wrap_func(
     name="sf_mu_id",
     function=lambda params, metadata, events, size, shape_variations:
-        sf_mu(params, events, metadata["year"], 'id'),
+        sf_mu(params, events, metadata["year"], 'id',
+              with_variations=shape_variations == "nominal"),
     has_variations=True
     )
 
 SF_mu_iso = WeightLambda.wrap_func(
     name="sf_mu_iso",
     function=lambda params, metadata, events, size, shape_variations:
-        sf_mu(params, events, metadata["year"], 'iso'),
+        sf_mu(params, events, metadata["year"], 'iso',
+              with_variations=shape_variations == "nominal"),
     has_variations=True
     )
 
 SF_mu_leading_trigger = WeightLambda.wrap_func(
     name="sf_mu_leading_trigger",
     function=lambda params, metadata, events, size, shape_variations:
-        sf_mu_leading_trigger(params, events, metadata["year"]),
+        sf_mu_leading_trigger(params, events, metadata["year"],
+                              with_variations=shape_variations == "nominal"),
     has_variations=True
     )
 
 SF_mu_promptMVA = WeightLambda.wrap_func(
     name="sf_mu_promptMVA",
     function=lambda params, metadata, events, size, shape_variations:
-        sf_mu_promptmva(params, events, metadata["year"], 'promptMVA'),
+        sf_mu_promptmva(params, events, metadata["year"], 'promptMVA',
+                        with_variations=shape_variations == "nominal"),
     has_variations=True
     )
 
@@ -326,6 +334,7 @@ class SF_jet_puId(WeightWrapper):
                           year=self._metadata["year"],
                           # Assuming n*JetCollection* is defined
                           njets=events[f"n{self.jet_coll}"],
+                          with_variations=shape_variation == "nominal",
                           )
         return WeightData(
             name = self.name,

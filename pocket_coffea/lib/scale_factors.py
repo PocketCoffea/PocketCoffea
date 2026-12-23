@@ -4,6 +4,16 @@ import correctionlib
 from pocket_coffea.lib.correction_cache import load_correction_set
 
 
+def _unflatten(sf, counts):
+    '''One row per event; None (a variation that was not evaluated) stays None.'''
+    return None if sf is None else ak.unflatten(sf, counts)
+
+
+def _prod(sf):
+    '''Per-event SF from the per-object ones; None (a variation that was not evaluated) stays None.'''
+    return None if sf is None else ak.prod(sf, axis=1)
+
+
 def get_pho_sf(params, year, pt, eta, counts, key=''):
     '''
     This function computes the per-photon id or pxseed SF.
@@ -80,11 +90,13 @@ def sf_photon(params, events, year, key=''):
 
 
 def get_ele_sf(
-        params, year, pt, eta, phi, counts=None, key='', pt_region=None, variations=["nominal"]
+        params, year, pt, eta, phi, counts=None, key='', pt_region=None, variations=["nominal"],
+        with_variations=True
 ):
     '''
     This function computes the per-electron reco or id SF.
     If 'reco', the appropriate corrections are chosen by using the argument `pt_region`.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
     '''
     electronSF = params["lepton_scale_factors"]["electron_sf"]
     # translate the `year` key into the corresponding key in the correction file provided by the EGM-POG
@@ -108,16 +120,18 @@ def get_ele_sf(
                 id_key = params.object_preselection["Electron"]["id"][year]
             sfname = electronSF["id"][id_key]
         
+        sfup = sfdown = None
         if year in ["2023_preBPix", "2023_postBPix"]:
             sf = electron_correctionset[map_name].evaluate(
                 year_pog, "sf", sfname, eta.to_numpy(), pt.to_numpy(),  phi.to_numpy()
             )
-            sfup = electron_correctionset[map_name].evaluate(
-                year_pog, "sfup", sfname, eta.to_numpy(), pt.to_numpy(), phi.to_numpy()
-            )
-            sfdown = electron_correctionset[map_name].evaluate(
-                year_pog, "sfdown", sfname, eta.to_numpy(), pt.to_numpy(), phi.to_numpy()
-            )
+            if with_variations:
+                sfup = electron_correctionset[map_name].evaluate(
+                    year_pog, "sfup", sfname, eta.to_numpy(), pt.to_numpy(), phi.to_numpy()
+                )
+                sfdown = electron_correctionset[map_name].evaluate(
+                    year_pog, "sfdown", sfname, eta.to_numpy(), pt.to_numpy(), phi.to_numpy()
+                )
         else:
             pt = pt.to_numpy()
             eta = eta.to_numpy()
@@ -125,25 +139,27 @@ def get_ele_sf(
             sf = electron_correctionset[map_name].evaluate(
                 year_pog, "sf", sfname, eta, pt
             )
-            sfup = electron_correctionset[map_name].evaluate(
-                year_pog, "sfup", sfname, eta, pt
-            )
-            sfdown = electron_correctionset[map_name].evaluate(
-                year_pog, "sfdown", sfname, eta, pt
-            )
+            if with_variations:
+                sfup = electron_correctionset[map_name].evaluate(
+                    year_pog, "sfup", sfname, eta, pt
+                )
+                sfdown = electron_correctionset[map_name].evaluate(
+                    year_pog, "sfdown", sfname, eta, pt
+                )
         # The unflattened arrays are returned in order to have one row per event.
         return (
             ak.unflatten(sf, counts),
-            ak.unflatten(sfup, counts),
-            ak.unflatten(sfdown, counts),
+            _unflatten(sfup, counts),
+            _unflatten(sfdown, counts),
         )
     else:
         raise Exception(f"Invalid key `{key}` for get_ele_sf. Available keys are 'reco', 'id'.")
 
 
-def sf_ele_trigger(params, events, year):
+def sf_ele_trigger(params, events, year, with_variations=True):
     """Compute electron trigger scale factors using the EGM JSON files with correctionlib.
     Returns the per-event scale factor for the trigger.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
 
     Returns:
     --------
@@ -173,22 +189,23 @@ def sf_ele_trigger(params, events, year):
     # The EGM-POG electron trigger SF maps (e.g. HLT_SF_Ele30) have a minimum pt bound of 25.0 GeV.
     ele_pt_flat = np.clip(ele_pt_flat, 25.0, 9999.0)
 
-    # get sf, sfup, sfdown per electron
+    # get sf, sfup, sfdown per electron (None for the variations not requested)
     scale_factors = [
         ak.unflatten(
             corr_eval(year_pog, variation, trigger_path, ele_eta_flat, ele_pt_flat),
             ele_counts,
-        )
+        ) if variation == "sf" or with_variations else None
         for variation in ("sf", "sfup", "sfdown")
     ]
 
     # return a per-event scale factor by multiplying all electron scale factors
-    return tuple(ak.prod(sf, axis=1) for sf in scale_factors)
+    return tuple(_prod(sf) for sf in scale_factors)
 
 
-def get_mu_sf(params, year, pt, eta, counts, key=''):
+def get_mu_sf(params, year, pt, eta, counts, key='', with_variations=True):
     '''
     This function computes the per-muon id or iso SF.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
     '''
     muonSF = params["lepton_scale_factors"]["muon_sf"]
 
@@ -210,25 +227,28 @@ def get_mu_sf(params, year, pt, eta, counts, key=''):
     sf = muon_correctionset[sfName].evaluate(
         eta, pt.to_numpy(), "nominal"
     )
-    sfup = muon_correctionset[sfName].evaluate(
-        eta, pt.to_numpy(), "systup"
-    )
-    sfdown = muon_correctionset[sfName].evaluate(
-        eta, pt.to_numpy(), "systdown"
-    )
+    sfup = sfdown = None
+    if with_variations:
+        sfup = muon_correctionset[sfName].evaluate(
+            eta, pt.to_numpy(), "systup"
+        )
+        sfdown = muon_correctionset[sfName].evaluate(
+            eta, pt.to_numpy(), "systdown"
+        )
     
     # The unflattened arrays are returned in order to have one row per event.
     return (
         ak.unflatten(sf, counts),
-        ak.unflatten(sfup, counts),
-        ak.unflatten(sfdown, counts),
+        _unflatten(sfup, counts),
+        _unflatten(sfdown, counts),
     )
 
 
-def sf_ele_reco(params, events, year):
+def sf_ele_reco(params, events, year, with_variations=True):
     '''
     This function computes the per-electron reco SF and returns the corresponding per-event SF, obtained by multiplying the per-electron SF in each event.
     Additionally, also the up and down variations of the SF are returned.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
     Electrons are split into two categories based on a pt cut depending on the Run preiod, so that the proper SF is applied.
     '''
     coll = params.lepton_scale_factors.electron_sf.collection
@@ -270,6 +290,7 @@ def sf_ele_reco(params, events, year):
             ele_counts_inPtRange,
             'reco',
             pt_range_key,
+            with_variations=with_variations,
         )
         
         sf_reco.append(sf_reco_inPtRange)
@@ -279,6 +300,9 @@ def sf_ele_reco(params, events, year):
     sf_reco = ak.prod(
         ak.concatenate(sf_reco, axis=1), axis=1
     )
+    if not with_variations:
+        return sf_reco, None, None
+
     sfup_reco = ak.prod(
         ak.concatenate(sfup_reco, axis=1), axis=1
     )
@@ -289,10 +313,11 @@ def sf_ele_reco(params, events, year):
     return sf_reco, sfup_reco, sfdown_reco
 
 
-def sf_ele_id(params, events, year):
+def sf_ele_id(params, events, year, with_variations=True):
     '''
     This function computes the per-electron id SF and returns the corresponding per-event SF, obtained by multiplying the per-electron SF in each event.
     Additionally, also the up and down variations of the SF are returned.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
     '''
     coll = params.lepton_scale_factors.electron_sf.collection
     ele_pt = events[coll].pt
@@ -307,18 +332,20 @@ def sf_ele_id(params, events, year):
     )
 
     sf_id, sfup_id, sfdown_id = get_ele_sf(
-        params, year, ele_pt_flat, ele_eta_flat, ele_phi_flat, ele_counts, 'id'
+        params, year, ele_pt_flat, ele_eta_flat, ele_phi_flat, ele_counts, 'id',
+        with_variations=with_variations
     )
         
 
     # The SF arrays corresponding to the electrons are multiplied along the electron axis in order to obtain a per-event scale factor.
-    return ak.prod(sf_id, axis=1), ak.prod(sfup_id, axis=1), ak.prod(sfdown_id, axis=1)
+    return _prod(sf_id), _prod(sfup_id), _prod(sfdown_id)
 
 
-def sf_mu(params, events, year, key=''):
+def sf_mu(params, events, year, key='', with_variations=True):
     '''
     This function computes the per-muon id SF and returns the corresponding per-event SF, obtained by multiplying the per-muon SF in each event.
     Additionally, also the up and down variations of the SF are returned.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
     '''
     coll = params.lepton_scale_factors.muon_sf.collection
     mu_pt = events[coll].pt
@@ -331,15 +358,16 @@ def sf_mu(params, events, year, key=''):
         ak.num(mu_pt),
     )
 
-    sf, sfup, sfdown = get_mu_sf(params, year, mu_pt_flat, mu_eta_flat, mu_counts, key)
+    sf, sfup, sfdown = get_mu_sf(params, year, mu_pt_flat, mu_eta_flat, mu_counts, key, with_variations)
 
     # The SF arrays corresponding to all the muons are multiplied along the
     # muon axis in order to obtain a per-event scale factor.
-    return ak.prod(sf, axis=1), ak.prod(sfup, axis=1), ak.prod(sfdown, axis=1)
+    return _prod(sf), _prod(sfup), _prod(sfdown)
 
-def sf_mu_leading_trigger(params, events, year):
+def sf_mu_leading_trigger(params, events, year, with_variations=True):
     '''
     Computes the per-event muon trigger by only evaluating the SF for the leading muon in each event.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
     '''
     coll = params.lepton_scale_factors.muon_sf.collection
     muons = events[coll]
@@ -356,16 +384,18 @@ def sf_mu_leading_trigger(params, events, year):
     else:
         mu_eta_flat = abs(ak.flatten(leading_muons.eta))
 
-    sf, sfup, sfdown = get_mu_sf(params, year, mu_pt_flat, mu_eta_flat, mu_counts, key='trigger')
+    sf, sfup, sfdown = get_mu_sf(params, year, mu_pt_flat, mu_eta_flat, mu_counts, key='trigger',
+                                 with_variations=with_variations)
     assert  ak.all(ak.num(sf, axis=1) <= 1), "More than one SF returned for an event" #sanity check
    
-    return ak.prod(sf, axis=1), ak.prod(sfup, axis=1), ak.prod(sfdown, axis=1)
+    return _prod(sf), _prod(sfup), _prod(sfdown)
 
 
-def sf_ele_promptmva(params, events, year, key=''):
+def sf_ele_promptmva(params, events, year, key='', with_variations=True):
     '''
     This function computes the per-electron promptMVA id SF and returns the corresponding per-event SF, obtained by multiplying the per-electron SF in each event.
     Additionally, also the up and down variations of the SF are returned.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
     '''
     coll = params.lepton_scale_factors.electron_sf.collection
     ele_pt = events[coll].pt
@@ -381,7 +411,7 @@ def sf_ele_promptmva(params, events, year, key=''):
     corr_params = params.lepton_scale_factors.electron_sf.JSONfiles[year]
     corrkey = corr_params.name
     electron_correctionset = load_correction_set(corr_params['files']['id'])
-    sf, sfup, sfdown = [],[],[]
+    sfup = sfdown = None
     year_pog = params.lepton_scale_factors.electron_sf.era_mapping[year]["id"]
     wp = params.lepton_scale_factors.electron_sf.id.promptMVA
 
@@ -398,27 +428,29 @@ def sf_ele_promptmva(params, events, year, key=''):
     sf = electron_correctionset[corrkey].evaluate(
     year_pog, "sf", *binning_list
     )
-    sfup = electron_correctionset[corrkey].evaluate(
-        year_pog, "sfup", *binning_list  
-    )
-    sfdown = electron_correctionset[corrkey].evaluate(
-        year_pog, "sfdown", *binning_list
-    )
+    if with_variations:
+        sfup = electron_correctionset[corrkey].evaluate(
+            year_pog, "sfup", *binning_list
+        )
+        sfdown = electron_correctionset[corrkey].evaluate(
+            year_pog, "sfdown", *binning_list
+        )
 
     # Unflatten 
     sf = ak.unflatten(sf, ele_counts)
-    sfup = ak.unflatten(sfup, ele_counts)
-    sfdown = ak.unflatten(sfdown, ele_counts)
+    sfup = _unflatten(sfup, ele_counts)
+    sfdown = _unflatten(sfdown, ele_counts)
     # The SF arrays corresponding to all the muons are multiplied along the
     # muon axis in order to obtain a per-event scale factor.
-    return ak.prod(sf, axis=1), ak.prod(sfup, axis=1), ak.prod(sfdown, axis=1)
+    return _prod(sf), _prod(sfup), _prod(sfdown)
 
 
 
-def sf_mu_promptmva(params, events, year, key=''):
+def sf_mu_promptmva(params, events, year, key='', with_variations=True):
     '''
     This function computes the per-muon promptMVA id SF and returns the corresponding per-event SF, obtained by multiplying the per-muon SF in each event.
     Additionally, also the up and down variations of the SF are returned.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
     '''
     coll = params.lepton_scale_factors.muon_sf.collection
     mu_pt = events[coll].pt
@@ -431,6 +463,7 @@ def sf_mu_promptmva(params, events, year, key=''):
         ak.num(mu_pt),
     )
 
+    sfup = sfdown = None
     # in 2022 and 2023 the promptMVA SFs are provided by the ttH multilepton team, 
     # in 2024 they are provided by the central POG
     if year in ["2022_preEE", "2022_postEE", "2023_preBPix", "2023_postBPix"]:
@@ -442,14 +475,15 @@ def sf_mu_promptmva(params, events, year, key=''):
             np.abs(mu_eta_flat), 
             np.clip(mu_pt_flat, 0. ,499.99), 
             "nominal")
-        sfup = muon_correctionset["NUM_TightmvaTTH_DEN_LooseMuons"].evaluate(
-            np.abs(mu_eta_flat), 
-            np.clip(mu_pt_flat, 0, 499.99), 
-            "systup")
-        sfdown = muon_correctionset["NUM_TightmvaTTH_DEN_LooseMuons"].evaluate(
-            np.abs(mu_eta_flat), 
-            np.clip(mu_pt_flat, 0., 499.99), 
-            "systdown")
+        if with_variations:
+            sfup = muon_correctionset["NUM_TightmvaTTH_DEN_LooseMuons"].evaluate(
+                np.abs(mu_eta_flat),
+                np.clip(mu_pt_flat, 0, 499.99),
+                "systup")
+            sfdown = muon_correctionset["NUM_TightmvaTTH_DEN_LooseMuons"].evaluate(
+                np.abs(mu_eta_flat),
+                np.clip(mu_pt_flat, 0., 499.99),
+                "systdown")
 
     elif year == "2024":
         # The SFs provided by the central POG are split in tightID SF
@@ -457,26 +491,26 @@ def sf_mu_promptmva(params, events, year, key=''):
         corr_params = params.lepton_scale_factors.muon_sf.promptMVA_jsons[year]
         muon_correctionset = load_correction_set(corr_params['file'])
         sfmaps = [muon_correctionset[key] for key in corr_params["keys"]]
-        sf, sfup, sfdown = [],[],[]
-        for sfmap in sfmaps:
-            sf.append(sfmap.evaluate(mu_eta_flat, mu_pt_flat, "nominal"))
-            sfup.append(sfmap.evaluate(mu_eta_flat, mu_pt_flat, "systup"))
-            sfdown.append(sfmap.evaluate(mu_eta_flat, mu_pt_flat, "systdown"))
-        sf = np.prod(sf, axis=0)
-        sfup = np.prod(sfup, axis=0)
-        sfdown = np.prod(sfdown, axis=0)
+
+        def combined_sf(variation):
+            return np.prod([sfmap.evaluate(mu_eta_flat, mu_pt_flat, variation) for sfmap in sfmaps], axis=0)
+
+        sf = combined_sf("nominal")
+        if with_variations:
+            sfup = combined_sf("systup")
+            sfdown = combined_sf("systdown")
 
     else:
         raise Exception(f"Muon promptMVA SFs for year {year} are not implemented yet")
     
     # Unflatten 
     sf = ak.unflatten(sf, mu_counts)
-    sfup = ak.unflatten(sfup, mu_counts)
-    sfdown = ak.unflatten(sfdown, mu_counts)
+    sfup = _unflatten(sfup, mu_counts)
+    sfdown = _unflatten(sfdown, mu_counts)
 
     # The SF arrays corresponding to all the muons are multiplied along the
     # muon axis in order to obtain a per-event scale factor.
-    return ak.prod(sf, axis=1), ak.prod(sfup, axis=1), ak.prod(sfdown, axis=1)
+    return _prod(sf), _prod(sfup), _prod(sfdown)
 
 
 def sf_btag(params, jets, year, njets, variations=["central"]):
@@ -649,7 +683,8 @@ def sf_ctag_calib(params, dataset, year, njets, jetsHt):
     return w
 
 
-def sf_jet_puId(params, jets, year, njets):
+def sf_jet_puId(params, jets, year, njets, with_variations=True):
+    # With with_variations=False the up and down SF are not evaluated, and None is returned for them.
     # The SF is applied only on jets passing the preselection (JetGood), pt < maxpt, and matched to a GenJet.
     # In other words the SF is not applied on jets not passing the Jet Pu ID SF.
     # We DON'T assume that the function is applied on JetGood, so we REAPPLY jetPUID selections to be sure.
@@ -672,21 +707,15 @@ def sf_jet_puId(params, jets, year, njets):
         (pt < jet_puId_cfg["maxpt"]) & (puId >= jet_puId_cfg["value"]) & genJetId_mask
     )
     index = (np.indices(pt.shape)).flatten()[mask]
-    sf = np.ones_like(pt, dtype=float)
-    sfup = np.ones_like(pt, dtype=float)
-    sfdown = np.ones_like(pt, dtype=float)
-    w = corr.evaluate(eta[mask], pt[mask], "nom", jet_puId_cfg["wp"])
-    wup = corr.evaluate(eta[mask], pt[mask], "up", jet_puId_cfg["wp"])
-    wdown = corr.evaluate(eta[mask], pt[mask], "down", jet_puId_cfg["wp"])
-    sf[index] = w
-    sfup[index] = wup
-    sfdown[index] = wdown
 
-    sf_out = ak.prod(ak.unflatten(sf, njets), axis=1)
-    sf_up_out = ak.prod(ak.unflatten(sfup, njets), axis=1)
-    sf_down_out = ak.prod(ak.unflatten(sfdown, njets), axis=1)
+    def event_sf(variation):
+        sf = np.ones_like(pt, dtype=float)
+        sf[index] = corr.evaluate(eta[mask], pt[mask], variation, jet_puId_cfg["wp"])
+        return ak.prod(ak.unflatten(sf, njets), axis=1)
 
-    return sf_out, sf_up_out, sf_down_out
+    if not with_variations:
+        return event_sf("nom"), None, None
+    return event_sf("nom"), event_sf("up"), event_sf("down")
 
 
 def sf_L1prefiring(events):
@@ -699,7 +728,10 @@ def sf_L1prefiring(events):
     return L1PreFiringWeight['Nom'], L1PreFiringWeight['Up'], L1PreFiringWeight['Dn']
 
 
-def sf_pileup_reweight(params, events, year):
+def sf_pileup_reweight(params, events, year, with_variations=True):
+    '''Pileup weight, with its up and down variations.
+    With `with_variations=False` the up and down SF are not evaluated, and None is returned for them.
+    '''
     puFile = params.pileupJSONfiles[year]['file']
     puName = params.pileupJSONfiles[year]['name']
 
@@ -707,6 +739,8 @@ def sf_pileup_reweight(params, events, year):
 
     nPu = events.Pileup.nTrueInt.to_numpy()
     sf = puWeightsJSON[puName].evaluate(nPu, 'nominal')
+    if not with_variations:
+        return sf, None, None
     sfup = puWeightsJSON[puName].evaluate(nPu, 'up')
     sfdown = puWeightsJSON[puName].evaluate(nPu, 'down')
 
