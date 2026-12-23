@@ -712,17 +712,6 @@ def get_dijet(jets, isReco=True, remnant_jet=False):
         fields["j1BvsL"] = fields["j1B"]
         fields["j2BvsL"] = fields["j2B"]
 
-        for syst in ["raw"]:
-            if "btagCvL_"+syst in jets.fields:
-                fields["j1CvsL_"+syst] = ak.where( (njet >= 2), jets[:,0]["btagCvL_"+syst], -1)
-                fields["j2CvsL_"+syst] = ak.where( (njet >= 2), jets[:,1]["btagCvL_"+syst], -1)
-            if "btagCvB_"+syst in jets.fields:
-                fields["j1CvsB_"+syst] = ak.where( (njet >= 2), jets[:,0]["btagCvB_"+syst], -1)
-                fields["j2CvsB_"+syst] = ak.where( (njet >= 2), jets[:,1]["btagCvB_"+syst], -1)
-            if "btagB_"+syst in jets.fields:
-                fields["j1B_"+syst] = ak.where( (njet >= 2), jets[:,0]["btagB_"+syst], -1)
-                fields["j2B_"+syst] = ak.where( (njet >= 2), jets[:,1]["btagB_"+syst], -1)
-
     dijet = ak.zip(fields, with_name="PtEtaPhiMCandidate")
     if not remnant_jet:
         return dijet
