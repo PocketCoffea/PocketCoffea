@@ -1,13 +1,39 @@
+import dataclasses
 from dataclasses import dataclass
 import inspect
 import awkward as ak
 import numpy as np
-import copy
 from collections.abc import Callable
 from collections import defaultdict
 
 from coffea.analysis_tools import Weights
 from .weights import WeightData, WeightDataMultiVariation
+
+
+def _copy_array(array):
+    """A copy of the values of a weight array.
+
+    Not copy.deepcopy: it also copies what the array refers to. Under awkward 2 the attrs of an
+    array taken from NanoEvents hold the events factory with its uproot files, so deep-copying the
+    weights took most of the processing time of a chunk."""
+    if array is None:
+        return None
+    if isinstance(array, ak.Array):
+        return ak.to_numpy(array, allow_missing=True).copy()
+    return np.array(array, copy=True)
+
+
+def _copy_weight_data(out):
+    """A WeightData or WeightDataMultiVariation with copies of its arrays (see _copy_array)."""
+    if isinstance(out, WeightDataMultiVariation):
+        return dataclasses.replace(
+            out, nominal=_copy_array(out.nominal), variations=list(out.variations),
+            up=None if out.up is None else [_copy_array(a) for a in out.up],
+            down=None if out.down is None else [_copy_array(a) for a in out.down])
+    if isinstance(out, WeightData):
+        return dataclasses.replace(out, nominal=_copy_array(out.nominal),
+                                   up=_copy_array(out.up), down=_copy_array(out.down))
+    return out
 
 
 class WeightsManager:
@@ -159,9 +185,9 @@ class WeightsManager:
             else:
                 out = _weightsCache[w]
 
-            # Copy the WeightData object to avoid modifying the original
-            # FIXME: there is a coffea bug which modifies in place the weight variation array
-            out = copy.deepcopy(out)
+            # coffea's Weights.add divides the up and down arrays in place, and the output is
+            # reused by other categories: pass copies of the values
+            out = _copy_weight_data(out)
                 
             if isinstance(out, WeightData):
                 weight_obj.add(out.name, out.nominal, out.up, out.down)
