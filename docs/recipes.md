@@ -31,7 +31,7 @@ skim = [
 ],
 ```
 
-Behavior of `get_HLTsel(primaryDatasets=None, invert=False)`:
+Behavior of `get_HLTsel(primaryDatasets=None, invert=False, require_all=False)`:
 
 - **MC**: the OR of all triggers in the configuration is applied.
 - **Data**: only the triggers of the primary dataset matching the sample are applied.
@@ -48,6 +48,15 @@ Behavior of `get_HLTsel(primaryDatasets=None, invert=False)`:
 
 To apply a fixed list of trigger paths irrespective of the parameters file, use
 `get_HLTsel_custom(["HLT_IsoMu24", ...])`.
+
+A requested path that is not among the HLT branches of an input file (trigger menus change
+between eras and NanoAOD versions, and a mistyped name looks the same) is skipped in the OR.
+The skipped paths are recorded per dataset in `output["missing_triggers"]` and listed in the
+log at the end of `runner` and of `merge-outputs -jc`. Two cases raise instead:
+
+- `require_all=True` (in `get_HLTsel`, `get_HLTsel_custom` and the L1 factories): every
+  requested path must be in the file.
+- none of the requested paths is in the file, since the selection would reject every event.
 
 :::{warning}
 Trigger cuts read raw NanoAOD branches and therefore belong in `skim`, never in

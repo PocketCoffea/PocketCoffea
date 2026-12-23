@@ -18,7 +18,7 @@ def passthrough_f(events, **kargs):
 ##############################
 ## Factory methods for HLT triggers
 
-def get_HLTsel(primaryDatasets=None, invert=False):
+def get_HLTsel(primaryDatasets=None, invert=False, require_all=False):
     '''Create the HLT trigger mask
 
     The Cut function reads the triggers configuration and create the mask.
@@ -32,6 +32,8 @@ def get_HLTsel(primaryDatasets=None, invert=False):
     :param primaryDatasets: (optional) list of primaryDatasets to use. Overwrites any other config
                                       both for Data and MC
     :param invert: invert the mask, if True the function returns events failing the HLT selection
+    :param require_all: raise if a requested path is not in the events. By default a missing
+                        path is skipped, logged and recorded in output["missing_triggers"].
 
     :returns: events mask
     '''
@@ -40,9 +42,12 @@ def get_HLTsel(primaryDatasets=None, invert=False):
         name += "_" + "_".join(primaryDatasets)
     if invert:
         name += "_NOT"
+    params = {"primaryDatasets": primaryDatasets, "invert": invert}
+    if require_all:
+        params["require_all"] = True
     return Cut(
         name=name,
-        params={"primaryDatasets": primaryDatasets, "invert": invert},
+        params=params,
         function=lambda events, params, processor_params, year, isMC,  **kwargs:  get_trigger_mask_byprimarydataset(
             events,
             trigger_dict=processor_params.HLT_triggers,
@@ -50,30 +55,36 @@ def get_HLTsel(primaryDatasets=None, invert=False):
             isMC=isMC,
             primaryDatasets=params["primaryDatasets"],
             invert=params["invert"],
-            trigger_prefix="HLT_")
+            trigger_prefix="HLT_",
+            require_all=params.get("require_all", False))
     )
 
-def get_HLTsel_custom(trigger_list, invert=False):
+def get_HLTsel_custom(trigger_list, invert=False, require_all=False):
     '''Create the HLT trigger mask using a custom list of triggers.
 
     The Cut function does not read the triggers configuration, but uses the list of triggers provided dynamically.
+    With `require_all=True` a path that is not in the events raises instead of being skipped.
     '''
     triggers_to_apply = [remove_trigger_prefix(t, "HLT_") for t in trigger_list]
+    params = {"triggers_to_apply": triggers_to_apply,  "invert": invert}
+    if require_all:
+        params["require_all"] = True
     return Cut(
         name="HLT_trigger_"+ "_".join(trigger_list),
-        params={"triggers_to_apply": triggers_to_apply,  "invert": invert},
+        params=params,
         function=lambda events, params, processor_params, year, isMC, **kwargs:  apply_trigger_mask(
             events,
             triggers_to_apply=params["triggers_to_apply"],
             year=year,
             invert=params["invert"],
-            trigger_type="HLT")
+            trigger_type="HLT",
+            require_all=params.get("require_all", False))
     )
 
 ##############################
 ## Factory methods for L1 triggers
 
-def get_L1sel(primaryDatasets=None, invert=False):
+def get_L1sel(primaryDatasets=None, invert=False, require_all=False):
     '''Create the L1 trigger mask
 
     The Cut function reads the triggers configuration and create the mask.
@@ -87,6 +98,8 @@ def get_L1sel(primaryDatasets=None, invert=False):
     :param primaryDatasets: (optional) list of primaryDatasets to use. Overwrites any other config
                                       both for Data and MC
     :param invert: invert the mask, if True the function returns events failing the L1 selection
+    :param require_all: raise if a requested path is not in the events. By default a missing
+                        path is skipped, logged and recorded in output["missing_triggers"].
 
     :returns: events mask
     '''
@@ -95,9 +108,12 @@ def get_L1sel(primaryDatasets=None, invert=False):
         name += "_" + "_".join(primaryDatasets)
     if invert:
         name += "_NOT"
+    params = {"primaryDatasets": primaryDatasets, "invert": invert}
+    if require_all:
+        params["require_all"] = True
     return Cut(
         name=name,
-        params={"primaryDatasets": primaryDatasets, "invert": invert},
+        params=params,
         function=lambda events, params, processor_params, year, isMC,  **kwargs:  get_trigger_mask_byprimarydataset(
             events,
             trigger_dict=processor_params.L1_triggers,
@@ -105,24 +121,30 @@ def get_L1sel(primaryDatasets=None, invert=False):
             isMC=isMC,
             primaryDatasets=params["primaryDatasets"],
             invert=params["invert"],
-            trigger_prefix="L1_")
+            trigger_prefix="L1_",
+            require_all=params.get("require_all", False))
     )
 
-def get_L1sel_custom(trigger_list, invert=False):
+def get_L1sel_custom(trigger_list, invert=False, require_all=False):
     '''Create the L1 trigger mask using a custom list of triggers.
 
     The Cut function does not read the triggers configuration, but uses the list of triggers provided dynamically.
+    With `require_all=True` a path that is not in the events raises instead of being skipped.
     '''
     triggers_to_apply = [remove_trigger_prefix(t, "L1_") for t in trigger_list]
+    params = {"triggers_to_apply": triggers_to_apply,  "invert": invert}
+    if require_all:
+        params["require_all"] = True
     return Cut(
         name="L1_trigger_"+ "_".join(trigger_list),
-        params={"triggers_to_apply": triggers_to_apply,  "invert": invert},
+        params=params,
         function=lambda events, params, processor_params, year, isMC, **kwargs:  apply_trigger_mask(
             events,
             triggers_to_apply=params["triggers_to_apply"],
             year=year,
             invert=params["invert"],
-            trigger_type="L1")
+            trigger_type="L1",
+            require_all=params.get("require_all", False))
     )
 
 ###########################
