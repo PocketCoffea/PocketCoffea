@@ -22,6 +22,7 @@ from ..lib.cut_definition import Cut
 from ..lib.categorization import StandardSelection, CartesianSelection
 from ..parameters.cuts import passthrough
 from ..lib.hist_manager import Axis, HistConf
+from ..lib.weights.weights_manager import check_duplicate_weights
 from ..utils import build_jets_calibrator
 from ..utils.metadata import to_bool
 
@@ -535,6 +536,12 @@ class Configurator:
                         }\n"""
                     )
                     raise Exception("Wrong weight configuration")
+
+        # A weight named in two places that apply to the same events
+        # (e.g. common.inclusive and bysample.<sample>.inclusive) would be
+        # multiplied in twice: refuse it.
+        for sample, wsample in self.weights_config.items():
+            check_duplicate_weights(sample, wsample)
 
     def load_variations_config(self, wcfg, variation_type):
         '''This function loads the variations definition and prepares a list of
